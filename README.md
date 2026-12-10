@@ -31,6 +31,9 @@ systems/aas-lab/
 - felhasználók listázása, létrehozása, szerkesztése, tiltása, törlése;
 - jelszó beállítás/reset (megerősítő mező + szem ikon, PBKDF2 a böngészőben);
 - napló napok szerint, felhasználónként kinyitható csoportokban;
+- **Figyelő**: felhasználónkénti laborállapot a host heartbeatjéből (a panel
+  `status/<host>.json` fájljába írt `labs` mező), kattintható topológiával és
+  VM-enkénti előzménynaplóval (utolsó 7 nap);
 - napi napló mentése JSON-be userenként, illetve napi napló törlése userenként;
 - jelenlét (ki van/volt bejelentkezve) és panel-gépek életjele.
 
