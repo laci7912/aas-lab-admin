@@ -32,10 +32,11 @@ systems/aas-lab/
 - jelszó beállítás/reset (megerősítő mező + szem ikon, PBKDF2 a böngészőben);
 - napló napok szerint, felhasználónként kinyitható csoportokban;
 - **Figyelő**: felhasználónkénti laborállapot a host heartbeatjéből (a panel
-  `status/<host>.json` fájljába írt `labs` mező), PNetLab-jellegű, kompakt
-  topológiával (eszköz-ikonok, port/szegmens címkék, közös szegmenseknél
-  összekötő vonal); bármelyik eszközre kattintva látszik a konfigurációja
-  (szerep, RDP, állapot, csatlakozás) és a VM-enkénti előzménynapló (utolsó 7 nap);
+  `status/<host>.json` fájljába írt `labs` mező), a tanulói klienshez hasonló,
+  szerep-oszlopos topológiával: kicsi (64×48-as) eszközrajzok, természetes
+  SVG-méret, egyértelmű kábelek (2 végpontnál közvetlen vonal, 3+ végpontnál
+  hub); bármelyik eszközre kattintva látszik a konfigurációja (szerep, RDP,
+  állapot, csatlakozás) és **csak az adott VM** előzménynaplója (utolsó 7 nap);
 - napi napló mentése JSON-be userenként, illetve napi napló törlése userenként;
 - jelenlét (ki van/volt bejelentkezve) és panel-gépek életjele.
 
