@@ -168,7 +168,7 @@
     for (const f of files) {
       if (!/\.json$/i.test(f.name)) continue;
       try {
-        const r = await ghReadJson(f.path);
+        const r = await ghReadJson('users/' + f.name);
         if (!r) continue;
         const u = r.data || {};
         out.push({
@@ -360,7 +360,7 @@
     for (const f of files) {
       if (!/\.json$/i.test(f.name)) continue;
       try {
-        const r = await ghReadJson(f.path);
+        const r = await ghReadJson('status/' + f.name);
         if (!r) continue;
         const d = r.data || {};
         let age = -1;
