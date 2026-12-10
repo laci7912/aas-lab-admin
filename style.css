@@ -183,10 +183,17 @@ dialog label{margin-top:12px}
 .mhMeta b{color:var(--txt); font-weight:600}
 .topoBox{background:#0a1424; border:1px solid var(--line); border-radius:10px; padding:8px; overflow-x:auto}
 .topoSvg{display:block; min-width:100%; height:auto}
+.topoNode{cursor:pointer}
 .topoNode:hover rect{stroke:#38bdf8}
 .clickRow{cursor:pointer}
 .clickRow.on{background:rgba(56,189,248,.09)}
 .monVmLog{margin-top:4px}
+.vmCfg{
+  display:flex; flex-wrap:wrap; gap:6px 18px; margin:2px 0 8px;
+  padding:8px 11px; background:var(--panel2); border:1px solid var(--line);
+  border-radius:9px; font-size:12px; color:var(--dim);
+}
+.vmCfg b{color:var(--txt); font-weight:600}
 .monVmLog .grid{background:var(--panel2)}
 @media (max-width:820px){
   .monitorWrap{grid-template-columns:1fr}

@@ -1170,41 +1170,178 @@
     }).join('');
   }
 
+  // ---- topologia: kicsi, PNetLab/Packet Tracer jellegu ikonok ----
+  const TOPO_COLORS = ['#38bdf8', '#c4b5fd', '#34d399', '#fbbf24', '#f472b6', '#60a5fa', '#fb923c', '#94a3b8'];
+
+  function segPairs(d) {
+    const s = d && d.segments;
+    const out = [];
+    if (!s) return out;
+    if (Array.isArray(s)) {
+      s.forEach((v) => { const t = String(v || ''); if (t) out.push({ iface: '', seg: t }); });
+    } else if (typeof s === 'object') {
+      Object.keys(s).forEach((k) => { const t = String(s[k] || ''); if (t) out.push({ iface: k, seg: t }); });
+    } else {
+      const t = String(s); if (t) out.push({ iface: '', seg: t });
+    }
+    return out;
+  }
+
+  function segLabel(seg, labId) {
+    let t = String(seg || '');
+    if (labId && t.indexOf(labId + '-') === 0) t = t.slice(labId.length + 1);
+    return t;
+  }
+
+  function shortName(n) {
+    const t = String(n || '');
+    return t.length > 16 ? t.slice(0, 15) + '…' : t;
+  }
+
+  function devKind(role) {
+    const r = String(role || '').toLowerCase();
+    if (r.indexOf('router') >= 0) return 'router';
+    if (r.indexOf('switch') >= 0) return 'switch';
+    if (r.indexOf('server') >= 0 || r.indexOf('samba') >= 0) return 'server';
+    return 'pc';
+  }
+
+  function devColor(kind) {
+    if (kind === 'router') return '#38bdf8';
+    if (kind === 'switch') return '#c4b5fd';
+    if (kind === 'server') return '#fbbf24';
+    return '#94a3b8';
+  }
+
+  function iconSvg(kind, c) {
+    if (kind === 'router') {
+      return `<circle r="11" fill="#12243a" stroke="${c}" stroke-width="1.6"/>
+        <g stroke="${c}" stroke-width="1.25" fill="none" stroke-linecap="round">
+          <line x1="-6" y1="-3.5" x2="5" y2="-3.5"/><path d="M5 -3.5 L2.6 -5.2 M5 -3.5 L2.6 -1.8"/>
+          <line x1="6" y1="3.5" x2="-5" y2="3.5"/><path d="M-5 3.5 L-2.6 1.8 M-5 3.5 L-2.6 5.2"/>
+          <line x1="-3.5" y1="-6" x2="-3.5" y2="5"/><path d="M-3.5 5 L-5.2 2.6 M-3.5 5 L-1.8 2.6"/>
+          <line x1="3.5" y1="6" x2="3.5" y2="-5"/><path d="M3.5 -5 L1.8 -2.6 M3.5 -5 L5.2 -2.6"/>
+        </g>`;
+    }
+    if (kind === 'switch') {
+      return `<rect x="-14" y="-8" width="28" height="16" rx="3" fill="#12243a" stroke="${c}" stroke-width="1.6"/>
+        <g stroke="${c}" stroke-width="1.2" fill="none" stroke-linecap="round">
+          <line x1="-9" y1="-3" x2="2" y2="-3"/><path d="M2 -3 L-0.5 -4.7 M2 -3 L-0.5 -1.3"/>
+          <line x1="0" y1="0" x2="-9" y2="0"/><path d="M-9 0 L-6.5 1.7 M-9 0 L-6.5 -1.7"/>
+          <line x1="-9" y1="3" x2="2" y2="3"/><path d="M2 3 L-0.5 1.3 M2 3 L-0.5 4.7"/>
+          <line x1="9" y1="-4.5" x2="9" y2="4.5"/><line x1="6" y1="-4.5" x2="6" y2="4.5"/>
+        </g>`;
+    }
+    if (kind === 'server') {
+      return `<rect x="-9" y="-12" width="18" height="24" rx="2.5" fill="#12243a" stroke="${c}" stroke-width="1.6"/>
+        <g stroke="${c}" stroke-width="1.1" opacity=".9">
+          <line x1="-5" y1="-6" x2="5" y2="-6"/><line x1="-5" y1="-2" x2="5" y2="-2"/><line x1="-5" y1="2" x2="5" y2="2"/>
+        </g>
+        <circle cx="-4" cy="7" r="1.3" fill="${c}"/><circle cx="0.5" cy="7" r="1.3" fill="${c}"/>`;
+    }
+    return `<rect x="-11" y="-9" width="22" height="14" rx="2" fill="#12243a" stroke="${c}" stroke-width="1.6"/>
+      <line x1="-4" y1="6" x2="4" y2="6" stroke="${c}" stroke-width="1.6"/>
+      <line x1="0" y1="5" x2="0" y2="9" stroke="${c}" stroke-width="1.2"/>`;
+  }
+
   function renderMonTopo(u) {
     const devs = u.devices || [];
     if (!devs.length) return '<div class="empty">Nincs eszköz a laborban.</div>';
-    const segs = [];
-    devs.forEach((d) => segList(d).forEach((s) => { if (!segs.includes(s)) segs.push(s); }));
-    const nodeW = 118, nodeH = 46, gap = 18, pad = 16;
-    const W = Math.max(400, pad * 2 + devs.length * (nodeW + gap));
-    const nodeY = 12, busTop = nodeY + nodeH + 64, rowH = 52;
-    const H = busTop + Math.max(1, segs.length) * rowH + 12;
-    let s = `<svg viewBox="0 0 ${W} ${H}" class="topoSvg" preserveAspectRatio="xMinYMin meet">`;
-    segs.forEach((seg, i) => {
-      const y = busTop + i * rowH;
-      const labelW = Math.min(240, 42 + seg.length * 8);
-      s += `<line x1="${pad}" y1="${y}" x2="${W - pad}" y2="${y}" stroke="#2a4a6e" stroke-width="3"/>`;
-      s += `<rect x="${pad}" y="${y - 11}" rx="6" width="${labelW}" height="22" fill="#0d1a2b" stroke="#2a4a6e"/>`;
-      s += `<text x="${pad + 9}" y="${y + 4}" fill="#8ba0bd" font-size="11">${esc(seg)}</text>`;
-    });
-    devs.forEach((d, i) => {
-      const x = pad + i * (nodeW + gap);
-      const st = d.running ? '#34d399' : '#64748b';
-      const on = (d.vm === monSelVm);
-      s += `<g class="topoNode" data-vm="${esc(d.vm)}" style="cursor:pointer">`;
-      s += `<rect x="${x}" y="${nodeY}" width="${nodeW}" height="${nodeH}" rx="10" fill="#132238" stroke="${on ? '#38bdf8' : st}" stroke-width="${on ? 3 : 2}"/>`;
-      s += `<circle cx="${x + 14}" cy="${nodeY + 15}" r="4" fill="${st}"/>`;
-      s += `<text x="${x + 25}" y="${nodeY + 19}" fill="#e6edf7" font-size="11.5">${esc(d.template || d.vm)}</text>`;
-      s += `<text x="${x + 12}" y="${nodeY + 35}" fill="#8ba0bd" font-size="10">${esc(d.role || '')} · RDP ${esc(d.port || '')}</text>`;
-      s += `</g>`;
-      segList(d).forEach((seg) => {
-        const si = segs.indexOf(seg);
-        if (si < 0) return;
-        const by = busTop + si * rowH;
-        const cx = x + nodeW / 2;
-        s += `<line x1="${cx}" y1="${nodeY + nodeH}" x2="${cx}" y2="${by}" stroke="#3b5a80" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+    const labId = u.labId || '';
+
+    // szegmens -> vegpontok (melyik eszkoz melyik interfesszel)
+    const endpoints = {};
+    const segOrder = [];
+    devs.forEach((d, di) => {
+      segPairs(d).forEach((p) => {
+        if (!endpoints[p.seg]) { endpoints[p.seg] = []; segOrder.push(p.seg); }
+        endpoints[p.seg].push({ di: di, iface: p.iface });
       });
     });
+    const shared = [];
+    const singles = devs.map(() => []);
+    segOrder.forEach((seg) => {
+      const eps = endpoints[seg];
+      if (eps.length >= 2) shared.push(seg);
+      else if (eps.length === 1) singles[eps[0].di].push({ iface: eps[0].iface, seg: seg });
+    });
+    const segColor = {};
+    segOrder.forEach((seg, i) => { segColor[seg] = TOPO_COLORS[i % TOPO_COLORS.length]; });
+
+    const colW = 86, gap = 4, pad = 12;
+    const W = Math.max(320, pad * 2 + devs.length * (colW + gap));
+    const iconY = 26, portTop = 71, portRowH = 10, perRow = 3;
+    let maxPortLines = 0;
+    singles.forEach((a) => { maxPortLines = Math.max(maxPortLines, Math.ceil(a.length / perRow)); });
+    const iconBase = portTop + maxPortLines * portRowH;
+    const busTop = iconBase + (shared.length ? 14 : 0);
+    const rowH = 26;
+    const hintH = shared.length ? 0 : 12;
+    const H = busTop + shared.length * rowH + 6 + hintH;
+    let s = `<svg viewBox="0 0 ${W} ${H}" class="topoSvg" preserveAspectRatio="xMinYMin meet">`;
+
+    // kozos szegmensek: kabel-sin
+    shared.forEach((seg, i) => {
+      const by = busTop + i * rowH;
+      const col = segColor[seg];
+      const n = endpoints[seg].length;
+      const txt = segLabel(seg, labId) + ' · ' + n;
+      const lw = Math.min(170, 20 + txt.length * 5.4);
+      s += `<line x1="${pad}" y1="${by}" x2="${W - pad}" y2="${by}" stroke="${col}" stroke-width="2" stroke-linecap="round" opacity=".5"/>`;
+      s += `<rect x="${pad}" y="${by - 8.5}" rx="5" width="${lw}" height="17" fill="#0c1728" stroke="${col}" stroke-width="1"/>`;
+      s += `<title>${esc(seg)} (${n} vegpont)</title>`;
+      s += `<text x="${pad + 7}" y="${by + 3}" fill="${col}" font-size="9">${esc(txt)}</text>`;
+    });
+
+    // eszkozok
+    devs.forEach((d, i) => {
+      const cx = pad + i * (colW + gap) + colW / 2;
+      const kind = devKind(d.role);
+      const col = devColor(kind);
+      const st = d.running ? '#34d399' : '#64748b';
+      const on = (d.vm === monSelVm);
+      s += `<g class="topoNode" data-vm="${esc(d.vm)}">`;
+      s += `<title>${esc(d.vm)} — ${esc(d.role || '')}${d.running ? ' (fut)' : ''}</title>`;
+      if (d.running) s += `<circle cx="${cx}" cy="${iconY}" r="17" fill="rgba(52,211,153,.10)"/>`;
+      s += `<rect x="${cx - 33}" y="2" width="66" height="${Math.max(66, iconBase - 4)}" rx="8" fill="${on ? 'rgba(56,189,248,.13)' : 'transparent'}" stroke="${on ? '#38bdf8' : 'transparent'}" stroke-width="1.5"/>`;
+      s += `<circle cx="${cx - 19}" cy="12" r="3" fill="${st}"/>`;
+      s += `<g transform="translate(${cx},${iconY})">${iconSvg(kind, col)}</g>`;
+      s += `<text x="${cx}" y="53" text-anchor="middle" fill="#e6edf7" font-size="9.5">${esc(shortName(d.template || d.vm))}</text>`;
+      s += `<text x="${cx}" y="63" text-anchor="middle" fill="#8ba0bd" font-size="8">${esc(d.role || '')}${d.port ? ' · ' + esc(d.port) : ''}</text>`;
+
+      // nem kozos (szabad) portok kicsi cimkekent
+      singles[i].forEach((p, k) => {
+        const row = Math.floor(k / perRow), cix = k % perRow;
+        const px = cx - 22 + cix * 22;
+        const py = portTop + row * portRowH + 6;
+        const c2 = segColor[p.seg];
+        const label = p.iface || segLabel(p.seg, labId);
+        const w = Math.max(16, label.length * 4.3 + 7);
+        s += `<rect x="${px - w / 2}" y="${py - 6.5}" width="${w}" height="11" rx="3.5" fill="#0f1e31" stroke="${c2}" stroke-width=".8"/>`;
+        s += `<title>${esc(p.seg)}</title>`;
+        s += `<text x="${px}" y="${py + 1.5}" text-anchor="middle" fill="${c2}" font-size="7">${esc(label)}</text>`;
+      });
+      s += `</g>`;
+
+      // kozos szegmenshez meno kabel
+      segOrder.forEach((seg) => {
+        const si = shared.indexOf(seg);
+        if (si < 0) return;
+        const att = endpoints[seg].filter((e) => e.di === i);
+        if (!att.length) return;
+        const by = busTop + si * rowH;
+        const c2 = segColor[seg];
+        att.forEach((e, k) => {
+          const ex = cx + (att.length > 1 ? (k - (att.length - 1) / 2) * 6 : 0);
+          s += `<path d="M${cx} ${iconBase} V${by - 7} Q${cx} ${by} ${ex} ${by}" fill="none" stroke="${c2}" stroke-width="1.5" stroke-linecap="round" opacity=".8"/>`;
+          s += `<circle cx="${ex}" cy="${by}" r="2.4" fill="${c2}"/>`;
+        });
+      });
+    });
+
+    if (!shared.length) {
+      s += `<text x="${pad}" y="${H - 3}" fill="#64748b" font-size="7.5">A portok külön szegmensen vannak (még nincs összekötve).</text>`;
+    }
     s += '</svg>';
     return s;
   }
@@ -1257,14 +1394,34 @@
     if (monSelVm && !(u.devices || []).some((d) => d.vm === monSelVm)) {
       monSelVm = null;
       $('monVmLogWrap').hidden = true;
+      if ($('monVmCfg')) { $('monVmCfg').hidden = true; $('monVmCfg').innerHTML = ''; }
     }
     if (monSelVm) loadMonVmLog(u.user, monSelVm);
+  }
+
+  function renderMonVmCfg(u, vm) {
+    const box = $('monVmCfg');
+    if (!box) return;
+    const d = u ? (u.devices || []).find((x) => x.vm === vm) : null;
+    if (!d) { box.innerHTML = ''; box.hidden = true; return; }
+    const pairs = segPairs(d);
+    const segTxt = pairs.length
+      ? pairs.map((p) => (p.iface ? p.iface + ' → ' : '') + segLabel(p.seg, u.labId)).join(' · ')
+      : '—';
+    const last = d.last ? (ACTION_LABEL[d.last.action] || d.last.action) : '—';
+    box.hidden = false;
+    box.innerHTML = `
+      <span>Szerep: <b>${esc(d.role || '—')}</b></span>
+      <span>RDP: <b class="mono">${esc(d.port || '—')}</b></span>
+      <span>Állapot: <b>${d.running ? 'fut' : esc(d.state || 'poweroff')}</b></span>
+      <span>Csatlakozás: <b class="mono">${esc(segTxt)}</b></span>
+      <span>Utolsó művelet: <b>${esc(d.last ? fmtTs(d.last.ts) : '—')}</b> ${esc(last)}</span>`;
   }
 
   async function loadMonVmLog(user, vm) {
     monSelVm = vm;
     const u = monUsers.find((x) => x.user === user);
-    if (u) { $('monTopo').innerHTML = renderMonTopo(u); renderMonDevTable(u); }
+    if (u) { $('monTopo').innerHTML = renderMonTopo(u); renderMonDevTable(u); renderMonVmCfg(u, vm); }
     $('monVmLogWrap').hidden = false;
     $('monVmLogTitle').textContent = 'VM előzmények — ' + vm + ' (betöltés…)';
     const now = Date.now();
@@ -1303,7 +1460,11 @@
     const card = ev.target.closest('.monUser');
     if (!card) return;
     const u = card.getAttribute('data-u');
-    if (u !== monSel) { monSelVm = null; $('monVmLogWrap').hidden = true; }
+    if (u !== monSel) {
+      monSelVm = null;
+      $('monVmLogWrap').hidden = true;
+      if ($('monVmCfg')) { $('monVmCfg').hidden = true; $('monVmCfg').innerHTML = ''; }
+    }
     monSel = u;
     renderMonList();
     renderMonDetail();
