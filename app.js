@@ -373,7 +373,8 @@
           online: (age >= 0 && age <= STATUS_TTL),
           pending: d.pending || 0,
           panelVersion: d.panelVersion || '',
-          user: d.user || ''
+          user: d.user || '',
+          labs: Array.isArray(d.labs) ? d.labs : []
         });
       } catch (e) { }
     }
@@ -592,13 +593,14 @@
   wireEye('uPw2', 'btnPw2Eye');
 
   /* ---------------- tabs ---------------- */
-  const panes = { users: 'paneUsers', log: 'paneLog', status: 'paneStatus' };
+  const panes = { users: 'paneUsers', log: 'paneLog', monitor: 'paneMonitor', status: 'paneStatus' };
   document.querySelectorAll('.tab').forEach((btn) => {
     btn.addEventListener('click', () => {
       currentTab = btn.getAttribute('data-tab');
       document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('on', b === btn));
       for (const k in panes) $(panes[k]).hidden = (k !== currentTab);
       if (currentTab === 'log') loadDays();
+      if (currentTab === 'monitor') loadMonitor();
       if (currentTab === 'status') loadStatus();
       if (currentTab === 'users') loadUsers();
     });
@@ -769,7 +771,10 @@
     'admin.user.save': 'felhasználó mentés',
     'admin.user.enabled': 'felhasználó tiltás/engedélyezés',
     'admin.user.delete': 'felhasználó törlés',
-    'admin.log.delete': 'napi napló törlés'
+    'admin.log.delete': 'napi napló törlés',
+    'lab.create': 'labor létrehozás', 'lab.device.add': 'eszköz hozzáadás',
+    'lab.device.remove': 'eszköz törlés', 'lab.clear': 'labor ürítés',
+    'lab.logout': 'kilépés (labor megtartva)', 'lab.destroy': 'kilépés (labor törölve)'
   };
 
   async function loadDays() {
@@ -991,6 +996,338 @@
     }
   }
   $('btnReloadStatus').addEventListener('click', loadStatus);
+
+  /* ---------------- figyelo (userenkenti labor) ---------------- */
+  let monUsers = [];
+  let monSel = null;
+  let monSelVm = null;
+  const monDayCache = new Map();
+
+  function monState(st) {
+    return PRESENCE_STATE[st] || PRESENCE_STATE.ended;
+  }
+
+  function segList(d) {
+    const s = d && d.segments;
+    if (!s) return [];
+    let arr = [];
+    if (Array.isArray(s)) arr = s;
+    else if (typeof s === 'object') arr = Object.keys(s).map((k) => s[k]);
+    else arr = [s];
+    const out = [];
+    arr.forEach((v) => {
+      const t = String(v == null ? '' : v).trim();
+      if (t && !out.includes(t)) out.push(t);
+    });
+    return out;
+  }
+
+  async function monVmDay(date) {
+    if (monDayCache.has(date)) return monDayCache.get(date);
+    let evts = [];
+    try {
+      const d = await readDayFile('vm', date);
+      evts = Array.isArray(d.events) ? d.events : [];
+    } catch (e) { evts = []; }
+    monDayCache.set(date, evts);
+    return evts;
+  }
+
+  function vmEventOf(e, vmNames) {
+    const v = String(e.vm || '');
+    if (v) return v;
+    const det = String(e.detail || '');
+    for (const n of vmNames) {
+      if (n && det.indexOf(n) >= 0) return n;
+    }
+    return '';
+  }
+
+  async function loadMonitor() {
+    $('monitorMeta').textContent = 'Betöltés…';
+    try {
+      const dat = await loadStatusData();
+      const today = new Date().toISOString().slice(0, 10);
+      const vmEv = await monVmDay(today);
+
+      const map = new Map();
+      function ensure(name) {
+        if (!map.has(name)) {
+          map.set(name, {
+            user: name, presence: null, lab: null, host: '', hostOnline: false, hostAge: -1
+          });
+        }
+        return map.get(name);
+      }
+      dat.users.forEach((p) => { ensure(String(p.user || '')); ensure(String(p.user || '')).presence = p; });
+      dat.hosts.forEach((h) => {
+        (h.labs || []).forEach((lab) => {
+          const u = ensure(String(lab.user || ''));
+          u.lab = lab;
+          u.host = h.host;
+          u.hostOnline = h.online;
+          u.hostAge = h.ageMinutes;
+        });
+      });
+
+      monUsers = [];
+      for (const u of map.values()) {
+        if (!u.user) continue;
+        const lab = u.lab;
+        const devs = lab ? (lab.devices || []) : [];
+        const devNames = devs.map((d) => String(d.vm || ''));
+        const uEvts = vmEv.filter((e) => String(e.user || '') === u.user);
+        const lastByVm = {};
+        for (const e of uEvts) {
+          const evm = vmEventOf(e, devNames);
+          if (!evm) continue;
+          if (!lastByVm[evm] || String(e.ts || '') > String(lastByVm[evm].ts || '')) {
+            lastByVm[evm] = { ts: String(e.ts || ''), action: String(e.action || ''), ok: e.ok !== false, detail: String(e.detail || '') };
+          }
+        }
+        const devices = devs.map((d) => ({
+          vm: String(d.vm || ''), template: String(d.template || ''), role: String(d.role || ''),
+          port: d.port || '', segments: d.segments, state: String(d.state || ''),
+          running: !!d.running, last: lastByVm[String(d.vm || '')] || null
+        }));
+        const lastVm = uEvts.slice().sort((a, b) => String(b.ts || '').localeCompare(String(a.ts || '')))[0];
+        const p = u.presence;
+        let lastTs = p ? String(p.lastTs || '') : '';
+        let lastAction = p ? String(p.lastAction || '') : '';
+        if (lastVm && String(lastVm.ts || '') > lastTs) {
+          lastTs = String(lastVm.ts || '');
+          lastAction = String(lastVm.action || '');
+        }
+        monUsers.push({
+          user: u.user,
+          host: u.host,
+          hostOnline: u.hostOnline,
+          hostAge: u.hostAge,
+          state: p ? p.state : 'ended',
+          ageMinutes: p ? p.ageMinutes : -1,
+          labId: lab ? String(lab.labId || '') : '',
+          group: lab ? String(lab.group || '') : '',
+          snapshotName: lab ? String(lab.snapshotName || '') : '',
+          templates: lab ? (lab.templates || []) : [],
+          devices: devices,
+          deviceCount: devices.length,
+          running: devices.filter((d) => d.running).length,
+          hasLab: !!lab,
+          todayEvents: uEvts.length,
+          lastTs: lastTs,
+          lastAction: lastAction
+        });
+      }
+      monUsers.sort((a, b) => {
+        const sa = (a.state === 'active') ? 0 : 1;
+        const sb = (b.state === 'active') ? 0 : 1;
+        if (sa !== sb) return sa - sb;
+        return String(b.lastTs).localeCompare(String(a.lastTs));
+      });
+
+      if (!monSel || !monUsers.some((u) => u.user === monSel)) {
+        const act = monUsers.find((u) => u.state === 'active' && u.hasLab);
+        monSel = act ? act.user : (monUsers[0] ? monUsers[0].user : null);
+        monSelVm = null;
+        $('monVmLogWrap').hidden = true;
+      }
+      renderMonList();
+      renderMonDetail();
+      const hostLabs = dat.hosts.reduce((n, h) => n + ((h.labs || []).length), 0);
+      $('monitorMeta').textContent = monUsers.length + ' felhasználó · ' + hostLabs +
+        ' labor a heartbeatben · frissítve: ' + (new Date()).toLocaleTimeString('hu-HU');
+      if (!hostLabs) {
+        $('monitorMeta').textContent += ' (a topológia a host következő szinkronja után jelenik meg)';
+      }
+    } catch (e) {
+      $('monitorMeta').textContent = 'Nem sikerült betölteni a figyelőt: ' + e.message;
+    }
+  }
+
+  function renderMonList() {
+    const box = $('monitorUsers');
+    if (!monUsers.length) { box.innerHTML = '<div class="empty">Nincs felhasználó.</div>'; return; }
+    box.innerHTML = monUsers.map((u) => {
+      const st = monState(u.state);
+      const on = (u.user === monSel);
+      const last = ACTION_LABEL[u.lastAction] || u.lastAction || '—';
+      return `<div class="monUser ${on ? 'on' : ''}" data-u="${esc(u.user)}">
+        <div class="muTop">
+          <span class="pill ${st[0]}">${st[1]}</span>
+          <span class="muName mono">${esc(u.user)}</span>
+          ${u.host ? `<span class="dot ${u.hostOnline ? 'ok' : 'bad'}" title="${esc(u.host)}"></span>` : ''}
+        </div>
+        <div class="muLine">
+          <span class="mono muted">${esc(u.labId || '')}</span>
+          ${u.hasLab ? `<span class="pill user">${u.deviceCount} gép</span>` : '<span class="muted">nincs labor</span>'}
+          ${u.running ? `<span class="pill on">${u.running} fut</span>` : ''}
+        </div>
+        <div class="muFoot muted">
+          <span>${esc(last)}</span>
+          <span>${esc(fmtAge(u.ageMinutes))}</span>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  function renderMonTopo(u) {
+    const devs = u.devices || [];
+    if (!devs.length) return '<div class="empty">Nincs eszköz a laborban.</div>';
+    const segs = [];
+    devs.forEach((d) => segList(d).forEach((s) => { if (!segs.includes(s)) segs.push(s); }));
+    const nodeW = 118, nodeH = 46, gap = 18, pad = 16;
+    const W = Math.max(400, pad * 2 + devs.length * (nodeW + gap));
+    const nodeY = 12, busTop = nodeY + nodeH + 64, rowH = 52;
+    const H = busTop + Math.max(1, segs.length) * rowH + 12;
+    let s = `<svg viewBox="0 0 ${W} ${H}" class="topoSvg" preserveAspectRatio="xMinYMin meet">`;
+    segs.forEach((seg, i) => {
+      const y = busTop + i * rowH;
+      const labelW = Math.min(240, 42 + seg.length * 8);
+      s += `<line x1="${pad}" y1="${y}" x2="${W - pad}" y2="${y}" stroke="#2a4a6e" stroke-width="3"/>`;
+      s += `<rect x="${pad}" y="${y - 11}" rx="6" width="${labelW}" height="22" fill="#0d1a2b" stroke="#2a4a6e"/>`;
+      s += `<text x="${pad + 9}" y="${y + 4}" fill="#8ba0bd" font-size="11">${esc(seg)}</text>`;
+    });
+    devs.forEach((d, i) => {
+      const x = pad + i * (nodeW + gap);
+      const st = d.running ? '#34d399' : '#64748b';
+      const on = (d.vm === monSelVm);
+      s += `<g class="topoNode" data-vm="${esc(d.vm)}" style="cursor:pointer">`;
+      s += `<rect x="${x}" y="${nodeY}" width="${nodeW}" height="${nodeH}" rx="10" fill="#132238" stroke="${on ? '#38bdf8' : st}" stroke-width="${on ? 3 : 2}"/>`;
+      s += `<circle cx="${x + 14}" cy="${nodeY + 15}" r="4" fill="${st}"/>`;
+      s += `<text x="${x + 25}" y="${nodeY + 19}" fill="#e6edf7" font-size="11.5">${esc(d.template || d.vm)}</text>`;
+      s += `<text x="${x + 12}" y="${nodeY + 35}" fill="#8ba0bd" font-size="10">${esc(d.role || '')} · RDP ${esc(d.port || '')}</text>`;
+      s += `</g>`;
+      segList(d).forEach((seg) => {
+        const si = segs.indexOf(seg);
+        if (si < 0) return;
+        const by = busTop + si * rowH;
+        const cx = x + nodeW / 2;
+        s += `<line x1="${cx}" y1="${nodeY + nodeH}" x2="${cx}" y2="${by}" stroke="#3b5a80" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+      });
+    });
+    s += '</svg>';
+    return s;
+  }
+
+  function renderMonDevTable(u) {
+    const tb = $('monDevTable').querySelector('tbody');
+    const devs = u.devices || [];
+    tb.innerHTML = devs.map((d) => {
+      const last = d.last ? (ACTION_LABEL[d.last.action] || d.last.action) : '—';
+      const when = d.last ? fmtTs(d.last.ts) : '';
+      return `<tr class="clickRow ${d.vm === monSelVm ? 'on' : ''}" data-vm="${esc(d.vm)}">
+        <td class="mono">${esc(d.vm)}</td>
+        <td>${esc(d.template || '')}</td>
+        <td>${esc(d.role || '')}</td>
+        <td class="mono">${esc(segList(d).join(', ') || '—')}</td>
+        <td class="mono">${esc(d.port || '')}</td>
+        <td><span class="pill ${d.running ? 'on' : 'off'}">${d.running ? 'fut' : esc(d.state || 'poweroff')}</span></td>
+        <td><span class="muted">${esc(when)}</span> ${esc(last)}</td>
+      </tr>`;
+    }).join('');
+    $('monDevTable').hidden = devs.length === 0;
+    $('monDevEmpty').hidden = devs.length > 0;
+  }
+
+  function renderMonDetail() {
+    const u = monUsers.find((x) => x.user === monSel);
+    if (!u) {
+      $('monitorHint').hidden = false;
+      $('monitorBody').hidden = true;
+      return;
+    }
+    $('monitorHint').hidden = true;
+    $('monitorBody').hidden = false;
+    const st = monState(u.state);
+    $('monHead').innerHTML = `
+      <div class="mhTitle">
+        <span class="pill ${st[0]}">${st[1]}</span>
+        <b>${esc(u.user)}</b>
+      </div>
+      <div class="mhMeta">
+        <span>Labor: <b class="mono">${esc(u.labId || '—')}</b></span>
+        <span>Snapshot: <b class="mono">${esc(u.snapshotName || '—')}</b></span>
+        <span>Gépek: <b>${u.deviceCount || 0}</b>${u.running ? ` · <b style="color:#34d399">${u.running} fut</b>` : ''}</span>
+        <span>Host: <b>${esc(u.host || '—')}</b>${u.host ? (u.hostOnline ? ' (online)' : ' (offline)') : ''}</span>
+        <span>Utolsó belépés: <b>${esc(fmtAge(u.ageMinutes))}</b></span>
+        <span>Mai esemény: <b>${u.todayEvents || 0}</b></span>
+      </div>`;
+    $('monTopo').innerHTML = renderMonTopo(u);
+    renderMonDevTable(u);
+    if (monSelVm && !(u.devices || []).some((d) => d.vm === monSelVm)) {
+      monSelVm = null;
+      $('monVmLogWrap').hidden = true;
+    }
+    if (monSelVm) loadMonVmLog(u.user, monSelVm);
+  }
+
+  async function loadMonVmLog(user, vm) {
+    monSelVm = vm;
+    const u = monUsers.find((x) => x.user === user);
+    if (u) { $('monTopo').innerHTML = renderMonTopo(u); renderMonDevTable(u); }
+    $('monVmLogWrap').hidden = false;
+    $('monVmLogTitle').textContent = 'VM előzmények — ' + vm + ' (betöltés…)';
+    const now = Date.now();
+    const seen = {};
+    let list = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(now - i * 86400000).toISOString().slice(0, 10);
+      const evts = await monVmDay(d);
+      for (const e of evts) {
+        if (String(e.user || '') !== user) continue;
+        const evm = vmEventOf(e, [vm]);
+        if (evm !== vm) continue;
+        const id = String(e.id || '');
+        if (id && seen[id]) continue;
+        if (id) seen[id] = true;
+        list.push(e);
+      }
+    }
+    list = list.sort((a, b) => String(b.ts || '').localeCompare(String(a.ts || ''))).slice(0, 500);
+    $('monVmLogTitle').textContent = 'VM előzmények — ' + vm + ' (' + list.length + ' esemény)';
+    const rows = list.map((e) => {
+      const label = ACTION_LABEL[e.action] || e.action || '';
+      return `<tr>
+        <td class="mono" style="width:150px">${esc(fmtTs(e.ts))}</td>
+        <td style="width:170px">${esc(label)}</td>
+        <td style="width:46px">${e.ok === false ? '<span style="color:#f87171">✗</span>' : '<span style="color:#34d399">✓</span>'}</td>
+        <td class="mono">${esc(e.detail || '')}</td>
+      </tr>`;
+    }).join('');
+    $('monVmLog').innerHTML = list.length
+      ? `<table class="grid inner"><thead><tr><th>Idő</th><th>Művelet</th><th>OK</th><th>Részlet</th></tr></thead><tbody>${rows}</tbody></table>`
+      : '<div class="empty">Ehhez a VM-hez még nincs esemény a naplóban.</div>';
+  }
+
+  $('monitorUsers').addEventListener('click', (ev) => {
+    const card = ev.target.closest('.monUser');
+    if (!card) return;
+    const u = card.getAttribute('data-u');
+    if (u !== monSel) { monSelVm = null; $('monVmLogWrap').hidden = true; }
+    monSel = u;
+    renderMonList();
+    renderMonDetail();
+  });
+
+  function monPickVm(vm) {
+    const u = monUsers.find((x) => x.user === monSel);
+    if (!u) return;
+    loadMonVmLog(u.user, vm);
+  }
+
+  $('monTopo').addEventListener('click', (ev) => {
+    const node = ev.target.closest('.topoNode');
+    if (node) monPickVm(node.getAttribute('data-vm'));
+  });
+  $('monDevTable').addEventListener('click', (ev) => {
+    const row = ev.target.closest('tr[data-vm]');
+    if (row) monPickVm(row.getAttribute('data-vm'));
+  });
+
+  $('btnReloadMonitor').addEventListener('click', () => {
+    monDayCache.clear();
+    loadMonitor();
+  });
 
   /* ---------------- inditas ---------------- */
   loadPrefs();

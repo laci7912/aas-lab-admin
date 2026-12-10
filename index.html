@@ -1,1 +1,300 @@
-teszt
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin — AAS Lab Panel</title>
+<link rel="stylesheet" href="style.css?v=3">
+</head>
+<body>
+
+<header>
+  <div class="brand"><span class="mark">AAS</span> <b>Admin</b>
+    <span class="mode" id="modeBadge" hidden></span>
+  </div>
+  <div class="spacer"></div>
+  <div class="who" id="who" hidden>
+    <span class="dot ok"></span>
+    <span id="whoName"></span>
+    <button class="btn small" id="btnSettings" title="Kapcsolat beállításai">kapcsolat</button>
+    <button class="btn small" id="btnLogout">Kilépés</button>
+  </div>
+</header>
+
+<main>
+  <!-- ===================== bejelentkezes ===================== -->
+  <section class="loginWrap" id="loginView">
+
+    <!-- 1. kapcsolat a privat adat-repohoz -->
+    <form class="card loginCard" id="connectForm" novalidate>
+      <h1>Kapcsolódás</h1>
+      <p class="lead">Ez az oldal a GitHubon lévő <b>privát adat-repót</b> kezeli
+        egy saját hozzáférési tokennel.</p>
+
+      <label for="ghToken">GitHub token <span class="muted">(fine-grained PAT, Contents: Read and write)</span></label>
+      <div class="pwfield">
+        <input id="ghToken" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+        <button class="eye" type="button" id="btnTokenEye" title="Mutat / elrejt" aria-label="Token mutatása">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2"/>
+            <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="row3">
+        <div>
+          <label for="ghOwner">Tulajdonos</label>
+          <input id="ghOwner" type="text" spellcheck="false" placeholder="laci7912">
+        </div>
+        <div>
+          <label for="ghRepo">Adat-repó</label>
+          <input id="ghRepo" type="text" spellcheck="false" placeholder="aas-lab-data">
+        </div>
+        <div>
+          <label for="ghBranch">Branch</label>
+          <input id="ghBranch" type="text" spellcheck="false" placeholder="main">
+        </div>
+      </div>
+
+      <label class="check"><input id="ghRemember" type="checkbox"> Megjegyzem ezen a gépen (localStorage)</label>
+
+      <div class="err" id="connectErr" hidden></div>
+      <button class="btn primary wide" id="connectBtn" type="submit">Kapcsolódás</button>
+
+      <div class="hint">
+        A token csak a böngészőben marad, és kizárólag a <code>api.github.com</code>
+        felé megy. Bezáráskor törlődik, ha nincs bejelölve a megjegyzés.
+        A repóban <b>soha</b> ne legyen token, jelszó vagy napló.
+      </div>
+    </form>
+
+    <!-- 2. admin belepes -->
+    <form class="card loginCard" id="loginForm" novalidate hidden>
+      <h1>Admin belépés</h1>
+      <p class="lead" id="loginRepo"></p>
+
+      <label for="au">Admin felhasználónév</label>
+      <input id="au" type="text" autocomplete="username" spellcheck="false" autofocus>
+
+      <label for="ap">Jelszó</label>
+      <input id="ap" type="password" autocomplete="current-password">
+
+      <div class="err" id="loginErr" hidden></div>
+      <button class="btn primary wide" id="loginBtn" type="submit">Belépés</button>
+
+      <div class="hint">A jelszót a privát repó <code>admin/admin.json</code> fájlja
+        tárolja (PBKDF2 hash). Elfelejtett jelszó: állíts be újat a repóban.</div>
+      <button class="btn wide ghost" id="btnBackConnect" type="button">másik repó / token</button>
+    </form>
+
+    <!-- 3. elso beallitas: meg nincs admin.json -->
+    <form class="card loginCard" id="setupForm" novalidate hidden>
+      <h1>Első beállítás</h1>
+      <p class="lead">A repóban még nincs <code>admin/admin.json</code>.
+        Hozd létre az első admin fiókot.</p>
+
+      <label for="setupName">Admin felhasználónév</label>
+      <input id="setupName" type="text" spellcheck="false" autocomplete="off" placeholder="tanar">
+
+      <label for="setupDisplay">Megjelenő név</label>
+      <input id="setupDisplay" type="text" autocomplete="off" placeholder="Tanár">
+
+      <label for="setupPw">Jelszó</label>
+      <div class="pwfield">
+        <input id="setupPw" type="password" autocomplete="new-password" spellcheck="false">
+        <button class="eye" type="button" id="btnSetupEye" title="Mutat / elrejt" aria-label="Jelszó mutatása">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2"/>
+            <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/>
+          </svg>
+        </button>
+      </div>
+
+      <label for="setupPw2">Jelszó megismétlése</label>
+      <div class="pwfield">
+        <input id="setupPw2" type="password" autocomplete="new-password" spellcheck="false">
+        <button class="eye" type="button" id="btnSetup2Eye" title="Mutat / elrejt" aria-label="Jelszó mutatása">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2"/>
+            <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="err" id="setupErr" hidden></div>
+      <button class="btn primary wide" id="setupBtn" type="submit">Admin létrehozása</button>
+      <button class="btn wide ghost" id="btnBackConnect2" type="button">másik repó / token</button>
+    </form>
+  </section>
+
+  <!-- ===================== admin ===================== -->
+  <section id="appView" hidden>
+    <nav class="tabs">
+      <button class="tab on" data-tab="users">Felhasználók</button>
+      <button class="tab" data-tab="log">Napló</button>
+      <button class="tab" data-tab="monitor">Figyelő</button>
+      <button class="tab" data-tab="status">Állapot</button>
+    </nav>
+
+    <!-- --- felhasznalok --- -->
+    <div class="tabpane" id="paneUsers">
+      <div class="toolbar">
+        <input id="userSearch" type="search" placeholder="Keresés név szerint…">
+        <div class="spacer"></div>
+        <button class="btn primary" id="btnNewUser">+ Új felhasználó</button>
+        <button class="btn" id="btnReloadUsers">↻</button>
+      </div>
+      <table class="grid" id="usersTable">
+        <thead><tr>
+          <th>Felhasználónév</th><th>Név</th><th>Szerep</th><th>Állapot</th>
+          <th>Létrehozva</th><th class="right">Műveletek</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="empty" id="usersEmpty" hidden>Nincs felhasználó.</div>
+    </div>
+
+    <!-- --- naplo --- -->
+    <div class="tabpane" id="paneLog" hidden>
+      <div class="toolbar">
+        <label class="inline">Nap:</label>
+        <select id="logDate"></select>
+        <label class="inline">Típus:</label>
+        <select id="logScope">
+          <option value="all">mindkettő</option>
+          <option value="auth">belépések</option>
+          <option value="vm">VM események</option>
+        </select>
+        <input id="logFilter" type="search" placeholder="Szűrés (user, művelet, részlet)…">
+        <div class="spacer"></div>
+        <span class="muted" id="logMeta"></span>
+        <button class="btn" id="btnReloadLog">↻</button>
+      </div>
+      <div class="logHint muted">Kattints a felhasználó nevére a naplói kinyitásához.</div>
+      <div class="logGroups" id="logGroups"></div>
+      <div class="empty" id="logEmpty" hidden>Ezen a napon nincs esemény.</div>
+    </div>
+
+    <!-- --- figyelo (userenkenti labor a host heartbeatjebol) --- -->
+    <div class="tabpane" id="paneMonitor" hidden>
+      <div class="toolbar">
+        <span class="muted" id="monitorMeta">Felhasználónkénti laborállapot a host heartbeatjéből — kattints a userre, majd egy VM-re az előzményeihez.</span>
+        <div class="spacer"></div>
+        <button class="btn" id="btnReloadMonitor">↻</button>
+      </div>
+      <div class="monitorWrap">
+        <div class="monList" id="monitorUsers"></div>
+        <div class="monDetail" id="monitorDetail">
+          <div class="empty" id="monitorHint">Válassz felhasználót a bal oldalon.</div>
+          <div id="monitorBody" hidden>
+            <div class="monHead" id="monHead"></div>
+            <h3 class="sect">Topológia</h3>
+            <div class="topoBox" id="monTopo"></div>
+            <h3 class="sect">Virtuális gépek</h3>
+            <table class="grid" id="monDevTable">
+              <thead><tr>
+                <th>VM</th><th>Sablon</th><th>Szerep</th><th>Szegmens</th>
+                <th>RDP</th><th>Állapot</th><th>Utolsó művelet</th>
+              </tr></thead>
+              <tbody></tbody>
+            </table>
+            <div class="empty" id="monDevEmpty" hidden>Ebben a laborban nincs eszköz.</div>
+            <div id="monVmLogWrap" hidden>
+              <h3 class="sect" id="monVmLogTitle">VM előzmények</h3>
+              <div class="monVmLog" id="monVmLog"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- --- allapot --- -->
+    <div class="tabpane" id="paneStatus" hidden>
+      <div class="toolbar">
+        <span class="muted">Ki van / volt bejelentkezve (a belépési naplóból), és a panel-gépek életjele.</span>
+        <div class="spacer"></div>
+        <button class="btn" id="btnReloadStatus">↻</button>
+      </div>
+
+      <h3 class="sect">Felhasználók — belépések</h3>
+      <table class="grid" id="presenceTable">
+        <thead><tr>
+          <th>Felhasználó</th><th>Állapot</th><th>Gép</th>
+          <th>Utolsó esemény</th><th>Mikor</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="empty" id="presenceEmpty" hidden>Még nincs belépés a naplóban.</div>
+
+      <h3 class="sect">Panel-gépek — életjel</h3>
+      <div class="statusGrid" id="statusCards"></div>
+      <div class="empty" id="statusEmpty" hidden>Még nincs heartbeat.</div>
+    </div>
+  </section>
+</main>
+
+<!-- ===================== user dialog ===================== -->
+<dialog id="userDlg">
+  <form method="dialog" id="userForm">
+    <h2 id="userDlgTitle">Új felhasználó</h2>
+
+    <label>Felhasználónév</label>
+    <input id="uName" type="text" spellcheck="false" autocomplete="off">
+
+    <label>Megjelenő név</label>
+    <input id="uDisplay" type="text" autocomplete="off">
+
+    <div class="row2">
+      <div>
+        <label>Szerep</label>
+        <select id="uRole"><option value="user">user</option><option value="admin">admin</option></select>
+      </div>
+      <div>
+        <label>Állapot</label>
+        <select id="uEnabled"><option value="true">aktív</option><option value="false">letiltva</option></select>
+      </div>
+    </div>
+
+    <label>Jelszó <span class="muted" id="pwHint">(új felhasználónál kötelező)</span></label>
+    <div class="pwrow">
+      <div class="pwfield">
+        <input id="uPw" type="password" autocomplete="new-password" spellcheck="false" placeholder="hagyd üresen = marad">
+        <button class="eye" type="button" id="btnPwEye" title="Mutat / elrejt" aria-label="Jelszó mutatása">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2"/>
+            <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/>
+          </svg>
+        </button>
+      </div>
+      <button class="btn" type="button" id="btnGenPw">javasol</button>
+    </div>
+
+    <label>Jelszó megismétlése</label>
+    <div class="pwfield">
+      <input id="uPw2" type="password" autocomplete="new-password" spellcheck="false" placeholder="írd be újra">
+      <button class="eye" type="button" id="btnPw2Eye" title="Mutat / elrejt" aria-label="Jelszó mutatása">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2"/>
+          <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/>
+        </svg>
+      </button>
+    </div>
+
+    <label>Megjegyzés</label>
+    <input id="uNote" type="text" autocomplete="off">
+
+    <div class="err" id="userErr" hidden></div>
+
+    <div class="dlgBtns">
+      <button class="btn" type="button" id="userCancel">Mégse</button>
+      <button class="btn primary" type="button" id="userSave">Mentés</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast"></div>
+
+<script src="app.js?v=3"></script>
+</body>
+</html>
