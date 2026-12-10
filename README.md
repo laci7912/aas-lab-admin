@@ -1,0 +1,46 @@
+# AAS Lab — admin (GitHub Pages)
+
+A tanári admin felület a **privát adat-repót** kezeli közvetlenül a böngészőből,
+a GitHub Contents API-n keresztül. Itt **nincs** saját szerver, és itt **soha**
+nem szerepelhet token, jelszó, felhasználói adat vagy napló.
+
+## Használat
+
+1. Nyisd meg: `https://<felhasznalonev>.github.io/aas-lab-admin/`
+2. Add meg a **fine-grained PAT** tokent (Contents: *Read and write* a privát
+   adat-repóra), az adat-repó tulajdonosát/nevét és a branch-et.
+3. Jelentkezz be az admin fiókkal (a privát repó `admin/admin.json` fájlja
+   alapján, PBKDF2 ellenőrzéssel a böngészőben).
+
+A token alapból a `sessionStorage`-ban van (bezáráskor törlődik). A „Megjegyzem
+ezen a gépen” opció `localStorage`-ba teszi — csak megbízható gépen használd.
+
+## Adat-repó szerkezete
+
+```
+systems/aas-lab/
+├─ admin/admin.json          # admin fiókok (PBKDF2 hash)
+├─ users/<nev>.json          # tanulói fiókok (PBKDF2 hash)
+├─ logs/auth-<nap>.json      # belépési napló
+├─ logs/vm-<nap>.json        # VM-esemény napló
+└─ status/<host>.json        # panel-gép heartbeat
+```
+
+## Funkciók
+
+- felhasználók listázása, létrehozása, szerkesztése, tiltása, törlése;
+- jelszó beállítás/reset (megerősítő mező + szem ikon, PBKDF2 a böngészőben);
+- napló napok szerint, felhasználónként kinyitható csoportokban;
+- napi napló mentése JSON-be userenként, illetve napi napló törlése userenként;
+- jelenlét (ki van/volt bejelentkezve) és panel-gépek életjele.
+
+## Első beállítás
+
+Ha a privát repóban még nincs `admin/admin.json`, az oldal felajánlja az első
+admin fiók létrehozását (ez a repóba commitolja a jelszó PBKDF2 hash-ét).
+
+## Fejlesztés
+
+Ez a mappa a `panel/pages-admin/` forrása; a tartalma kerül a publikus
+`aas-lab-admin` repóba. A helyi, szerver-oldali admin (`panel/auth/admin.html`)
+ettől külön van, az a panel `/api/admin/*` végpontjait használja.

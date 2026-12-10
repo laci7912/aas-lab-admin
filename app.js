@@ -1,0 +1,1020 @@
+/* AAS admin -- GitHub Pages valtozat.
+   A privat adat-repot kozvetlenul a GitHub Contents API-val kezeli,
+   a token a bongeszoben marad. Nincs sajat szerver. */
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const GH = 'https://api.github.com';
+  const CFG_KEY = 'aas_admin_cfg';
+  const TOK_SESSION = 'aas_admin_token';
+  const SESSION_KEY = 'aas_admin_session';
+  const PBKDF2_ITER = 210000;
+  const STATUS_TTL = 8;       // perc
+  const SESSION_MAX_H = 8;    // ora
+  const PRESENCE_DAYS = 3;
+
+  /* ---------------- kozos ---------------- */
+  const esc = (s) => String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+  let toastTimer = null;
+  function toast(msg, bad) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.className = 'toast on' + (bad ? ' bad' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.className = 'toast'; }, 3200);
+  }
+
+  function setErr(id, msg) {
+    const e = $(id);
+    if (!e) return;
+    if (msg) { e.textContent = msg; e.hidden = false; }
+    else { e.textContent = ''; e.hidden = true; }
+  }
+
+  /* ---------------- allapot ---------------- */
+  const CFG = { owner: 'laci7912', repo: 'aas-lab-data', branch: 'main', root: 'systems/aas-lab', token: '' };
+  let session = null;
+  let editingName = null;
+  let usersCache = [];
+  let currentTab = 'users';
+
+  /* ---------------- kripto ---------------- */
+  function bytesToB64(bytes) {
+    let s = '';
+    for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+    return btoa(s);
+  }
+  function b64ToBytes(b64) {
+    const bin = atob(String(b64 || '').replace(/\s/g, ''));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function subtle() {
+    const c = window.crypto || window.msCrypto;
+    if (!c || !c.subtle) throw new Error('A böngésző nem támogatja a WebCrypto-t (https vagy localhost kell).');
+    return c.subtle;
+  }
+  async function pbkdf2Key(password, salt, iterations) {
+    return subtle().importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  }
+  async function pbkdf2Hash(password) {
+    const salt = (window.crypto || window.msCrypto).getRandomValues(new Uint8Array(16));
+    const key = await pbkdf2Key(password, salt, PBKDF2_ITER);
+    const bits = await subtle().deriveBits(
+      { name: 'PBKDF2', salt: salt, iterations: PBKDF2_ITER, hash: 'SHA-256' }, key, 256);
+    return 'pbkdf2_sha256$' + PBKDF2_ITER + '$' + bytesToB64(salt) + '$' + bytesToB64(new Uint8Array(bits));
+  }
+  async function pbkdf2Verify(password, encoded) {
+    const parts = String(encoded || '').split('$');
+    if (parts.length !== 4 || parts[0] !== 'pbkdf2_sha256') return false;
+    const iter = parseInt(parts[1], 10) || PBKDF2_ITER;
+    let salt;
+    try { salt = b64ToBytes(parts[2]); } catch (e) { return false; }
+    const key = await pbkdf2Key(password, salt, iter);
+    const bits = await subtle().deriveBits(
+      { name: 'PBKDF2', salt: salt, iterations: iter, hash: 'SHA-256' }, key, 256);
+    return bytesToB64(new Uint8Array(bits)) === parts[3];
+  }
+
+  /* ---------------- GitHub ---------------- */
+  function ghHeaders() {
+    return {
+      'Accept': 'application/vnd.github+json',
+      'Authorization': 'Bearer ' + CFG.token,
+      'X-GitHub-Api-Version': '2022-11-28'
+    };
+  }
+  function dataPath(p) {
+    const root = String(CFG.root || '').replace(/^\/+|\/+$/g, '');
+    return root ? root + '/' + String(p).replace(/^\/+/g, '') : String(p).replace(/^\/+/g, '');
+  }
+  function ghErr(r) {
+    const m = r && r.data && r.data.message;
+    if (r && r.status === 401) return 'Érvénytelen vagy lejárt token.';
+    if (r && r.status === 403) return 'A token nem írhat ebbe a repóba (Contents: Read and write kell). ' + (m || '');
+    if (r && r.status === 404) return 'Nincs ilyen fájl/repó, vagy a token nem látja.';
+    if (r && r.status === 409) return 'Ütközés: közben módosult a fájl. Tölts újra és próbáld újra.';
+    return m || ('HTTP ' + (r ? r.status : '?'));
+  }
+  async function ghRaw(method, fullPath, body) {
+    const url = GH + '/repos/' + encodeURIComponent(CFG.owner) + '/' + encodeURIComponent(CFG.repo) +
+      '/contents/' + String(fullPath).split('/').map(encodeURIComponent).join('/');
+    const headers = ghHeaders();
+    if (body) headers['Content-Type'] = 'application/json';
+    const res = await fetch(url, {
+      method: method,
+      headers: headers,
+      body: body ? JSON.stringify(body) : undefined,
+      cache: 'no-store'
+    });
+    let data = null;
+    const txt = await res.text();
+    if (txt) { try { data = JSON.parse(txt); } catch (e) { data = { message: txt }; } }
+    return { ok: res.ok, status: res.status, data: data };
+  }
+  async function verifyRepo() {
+    const res = await fetch(GH + '/repos/' + encodeURIComponent(CFG.owner) + '/' + encodeURIComponent(CFG.repo), {
+      headers: ghHeaders(), cache: 'no-store'
+    });
+    let d = null;
+    try { d = await res.json(); } catch (e) { d = null; }
+    if (!res.ok) {
+      if (res.status === 401) throw new Error('Érvénytelen vagy lejárt token.');
+      if (res.status === 404) throw new Error('Nincs ilyen repó, vagy a token nem látja (a privát repóhoz hozzáférés kell).');
+      throw new Error((d && d.message) || ('HTTP ' + res.status));
+    }
+    return d;
+  }
+  async function ghGet(path) { return ghRaw('GET', dataPath(path)); }
+  async function ghList(dir) {
+    const r = await ghGet(dir);
+    if (r.status === 404) return [];
+    if (!r.ok) throw new Error(ghErr(r));
+    if (!Array.isArray(r.data)) return [];
+    return r.data.filter((x) => x && x.type === 'file');
+  }
+  async function ghReadJson(path) {
+    const r = await ghGet(path);
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error(ghErr(r));
+    if (!r.data || r.data.type !== 'file' || !r.data.content) return null;
+    const txt = new TextDecoder().decode(b64ToBytes(r.data.content));
+    return { data: JSON.parse(txt), sha: r.data.sha };
+  }
+  async function ghWriteJson(path, obj, sha, message) {
+    const body = {
+      message: message || 'admin: mentes',
+      content: bytesToB64(new TextEncoder().encode(JSON.stringify(obj, null, 2))),
+      branch: CFG.branch
+    };
+    if (sha) body.sha = sha;
+    const r = await ghRaw('PUT', dataPath(path), body);
+    if (!r.ok) throw new Error(ghErr(r));
+    return r.data && r.data.content ? r.data.content.sha : '';
+  }
+  async function ghDelete(path, sha, message) {
+    const r = await ghRaw('DELETE', dataPath(path), { message: message, sha: sha, branch: CFG.branch });
+    if (!r.ok && r.status !== 404) throw new Error(ghErr(r));
+  }
+
+  /* ---------------- felhasznalok (adat) ---------------- */
+  async function listUsers() {
+    const files = await ghList('users');
+    const out = [];
+    for (const f of files) {
+      if (!/\.json$/i.test(f.name)) continue;
+      try {
+        const r = await ghReadJson(f.path);
+        if (!r) continue;
+        const u = r.data || {};
+        out.push({
+          username: u.username || f.name.replace(/\.json$/i, ''),
+          displayName: u.displayName || '',
+          role: u.role || 'user',
+          enabled: u.enabled !== false,
+          created: u.created || '',
+          note: u.note || ''
+        });
+      } catch (e) { /* egy serult fajl ne allitsa meg a listat */ }
+    }
+    out.sort((a, b) => String(a.username).localeCompare(String(b.username)));
+    return out;
+  }
+
+  async function saveUser(p) {
+    const n = String(p.username || '').trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(n)) throw new Error('Érvénytelen felhasználónév.');
+    const path = 'users/' + n + '.json';
+    const cur = await ghReadJson(path);
+    let pw = cur && cur.data && cur.data.pw ? String(cur.data.pw) : '';
+    if (p.password) {
+      if (p.password.length < 6) throw new Error('A jelszó legalább 6 karakter legyen.');
+      pw = await pbkdf2Hash(p.password);
+    }
+    if (!pw) throw new Error('Új felhasználóhoz jelszó kell.');
+    const doc = {
+      username: n,
+      displayName: p.displayName || (cur && cur.data && cur.data.displayName) || n,
+      role: p.role === 'admin' ? 'admin' : 'user',
+      enabled: p.enabled !== false,
+      pw: pw,
+      created: (cur && cur.data && cur.data.created) || new Date().toISOString(),
+      note: p.note || ''
+    };
+    await ghWriteJson(path, doc, cur ? cur.sha : null, 'admin: felhasználó mentés (' + n + ')');
+    return { ok: true };
+  }
+
+  async function deleteUser(name) {
+    const n = String(name || '').toLowerCase();
+    const path = 'users/' + n + '.json';
+    const cur = await ghReadJson(path);
+    if (!cur) throw new Error('Nincs ilyen felhasználó.');
+    await ghDelete(path, cur.sha, 'admin: felhasználó törlés (' + n + ')');
+  }
+
+  /* ---------------- naplo (adat) ---------------- */
+  function scopesFor(scope) {
+    if (scope === 'auth') return ['auth'];
+    if (scope === 'vm') return ['vm'];
+    return ['auth', 'vm'];
+  }
+  async function readDayFile(scope, date) {
+    const r = await ghReadJson('logs/' + scope + '-' + date + '.json');
+    if (!r) return { scope: scope, date: date, events: [] };
+    const d = r.data || {};
+    const evts = Array.isArray(d.events) ? d.events : (d.events ? [d.events] : []);
+    return { scope: scope, date: date, events: evts };
+  }
+  async function listDays(scope) {
+    const files = await ghList('logs');
+    const set = new Set();
+    for (const f of files) {
+      const m = /^(auth|vm)-(\d{4}-\d{2}-\d{2})\.json$/i.exec(f.name);
+      if (!m) continue;
+      if (scope && scope !== 'all' && m[1] !== scope) continue;
+      set.add(m[2]);
+    }
+    return Array.from(set).sort().reverse();
+  }
+  async function loadDay(date, scope) {
+    const parts = await Promise.all(scopesFor(scope).map((s) =>
+      readDayFile(s, date).catch(() => ({ scope: s, date: date, events: [] }))));
+    let events = [];
+    for (const p of parts) {
+      for (const e of p.events) events.push(Object.assign({ scope: p.scope }, e));
+    }
+    events.sort((a, b) => String(a.ts || '').localeCompare(String(b.ts || '')));
+    return { scope: scope, date: date, events: events };
+  }
+  async function deleteUserDay(user, date) {
+    const system = user === '__system__';
+    const u = String(user || '').toLowerCase();
+    let removed = 0;
+    for (const sc of scopesFor('all')) {
+      const path = 'logs/' + sc + '-' + date + '.json';
+      const r = await ghReadJson(path);
+      if (!r) continue;
+      const d = r.data || {};
+      const all = Array.isArray(d.events) ? d.events : (d.events ? [d.events] : []);
+      const keep = all.filter((e) => {
+        const eu = String(e.user || '').toLowerCase();
+        return system ? !!eu : eu !== u;
+      });
+      if (keep.length !== all.length) {
+        removed += (all.length - keep.length);
+        const doc = {
+          scope: sc, date: date, schema: 1,
+          created: d.created || '',
+          lastWrite: new Date().toISOString(),
+          events: keep
+        };
+        await ghWriteJson(path, doc, r.sha,
+          'admin: ' + (system ? 'rendszer' : u) + ' napi napló törlés (' + date + ', ' + sc + ')');
+      }
+    }
+    return removed;
+  }
+  function downloadUserDay(user, date, events) {
+    const system = user === '__system__';
+    const u = String(user || '').toLowerCase();
+    const visible = events.filter((e) => {
+      const eu = String(e.user || '').toLowerCase();
+      return system ? !eu : eu === u;
+    }).sort((a, b) => String(a.ts || '').localeCompare(String(b.ts || '')));
+    const doc = {
+      user: system ? '__system__' : u,
+      date: date,
+      count: visible.length,
+      generated: new Date().toISOString(),
+      events: visible
+    };
+    const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'naplo-' + (system ? 'rendszer' : u) + '-' + date + '.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  }
+
+  /* ---------------- allapot (adat) ---------------- */
+  async function computePresence() {
+    const last = {};
+    const restarts = {};
+    const now = Date.now();
+    for (let i = 0; i < PRESENCE_DAYS; i++) {
+      const d = new Date(now - i * 86400000).toISOString().slice(0, 10);
+      const [a, v] = await Promise.all([
+        readDayFile('auth', d).catch(() => null),
+        readDayFile('vm', d).catch(() => null)
+      ]);
+      if (a) {
+        for (const e of a.events) {
+          const u = String(e.user || '');
+          if (!u) continue;
+          if (!/^(admin\.)?(login|logout)(\.fail)?$/.test(String(e.action || ''))) continue;
+          if (!last[u] || String(e.ts || '') > String(last[u].ts || '')) last[u] = e;
+        }
+      }
+      if (v) {
+        for (const e of v.events) {
+          if (String(e.action || '') !== 'panel.start') continue;
+          const h = String(e.host || '');
+          if (!restarts[h] || String(e.ts || '') > restarts[h]) restarts[h] = String(e.ts || '');
+        }
+      }
+    }
+    const out = [];
+    for (const u of Object.keys(last)) {
+      const e = last[u];
+      const act = String(e.action || '');
+      const host = String(e.host || '');
+      let state = 'ended';
+      if (act === 'login' || act === 'admin.login') state = 'active';
+      else if (act.slice(-5) === '.fail') state = 'failed';
+      let age = -1;
+      const t = Date.parse(e.ts);
+      if (!isNaN(t)) age = Math.floor((Date.now() - t) / 60000);
+      if (state === 'active') {
+        if (restarts[host] && String(e.ts || '') < restarts[host]) state = 'ended';
+        else if (age >= 0 && age > SESSION_MAX_H * 60) state = 'expired';
+      }
+      out.push({
+        user: u, host: host, lastAction: act, lastTs: String(e.ts || ''),
+        ageMinutes: age, online: state === 'active', state: state
+      });
+    }
+    out.sort((a, b) => String(b.lastTs).localeCompare(String(a.lastTs)));
+    return out;
+  }
+
+  async function loadStatusData() {
+    const hosts = [];
+    const files = await ghList('status');
+    for (const f of files) {
+      if (!/\.json$/i.test(f.name)) continue;
+      try {
+        const r = await ghReadJson(f.path);
+        if (!r) continue;
+        const d = r.data || {};
+        let age = -1;
+        const t = Date.parse(d.ts);
+        if (!isNaN(t)) age = Math.floor((Date.now() - t) / 60000);
+        hosts.push({
+          host: d.host || f.name.replace(/\.json$/i, ''),
+          ts: d.ts || '',
+          ageMinutes: age,
+          online: (age >= 0 && age <= STATUS_TTL),
+          pending: d.pending || 0,
+          panelVersion: d.panelVersion || '',
+          user: d.user || ''
+        });
+      } catch (e) { }
+    }
+    hosts.sort((a, b) => String(a.host).localeCompare(String(b.host)));
+    const users = await computePresence();
+    return { hosts: hosts, users: users };
+  }
+
+  /* ---------------- nezetek ---------------- */
+  function showConnect() {
+    $('loginView').hidden = false;
+    $('appView').hidden = true;
+    $('who').hidden = true;
+    $('connectForm').hidden = false;
+    $('loginForm').hidden = true;
+    $('setupForm').hidden = true;
+  }
+  function showLogin() {
+    $('loginView').hidden = false;
+    $('appView').hidden = true;
+    $('who').hidden = true;
+    $('connectForm').hidden = true;
+    $('setupForm').hidden = true;
+    $('loginForm').hidden = false;
+    $('loginRepo').textContent = CFG.owner + ' / ' + CFG.repo;
+    setTimeout(() => $('au').focus(), 40);
+  }
+  function showSetup() {
+    $('loginView').hidden = false;
+    $('appView').hidden = true;
+    $('who').hidden = true;
+    $('connectForm').hidden = true;
+    $('loginForm').hidden = true;
+    $('setupForm').hidden = false;
+    setTimeout(() => $('setupName').focus(), 40);
+  }
+  function showApp(s) {
+    session = s;
+    $('loginView').hidden = true;
+    $('appView').hidden = false;
+    $('who').hidden = false;
+    $('whoName').textContent = s.display || s.user;
+    $('modeBadge').hidden = false;
+    $('modeBadge').textContent = 'GitHub · ' + CFG.owner + '/' + CFG.repo;
+    $('modeBadge').title = CFG.owner + '/' + CFG.repo + ' (' + CFG.branch + ')';
+    setErr('connectErr', '');
+    setErr('loginErr', '');
+    setErr('setupErr', '');
+    loadUsers();
+    loadStatus();
+  }
+
+  function readSession() {
+    try {
+      const s = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null');
+      return (s && s.user) ? s : null;
+    } catch (e) { return null; }
+  }
+
+  /* ---------------- konfiguracio ---------------- */
+  function loadPrefs() {
+    try {
+      const j = JSON.parse(localStorage.getItem(CFG_KEY) || '{}');
+      if (j.owner) CFG.owner = j.owner;
+      if (j.repo) CFG.repo = j.repo;
+      if (j.branch) CFG.branch = j.branch;
+      if (j.root) CFG.root = j.root;
+    } catch (e) { }
+    $('ghOwner').value = CFG.owner;
+    $('ghRepo').value = CFG.repo;
+    $('ghBranch').value = CFG.branch;
+    const tok = sessionStorage.getItem(TOK_SESSION) || localStorage.getItem(CFG_KEY + '_token') || '';
+    if (tok) {
+      $('ghToken').value = tok;
+      $('ghRemember').checked = !!localStorage.getItem(CFG_KEY + '_token');
+    }
+  }
+  function savePrefs(remember) {
+    localStorage.setItem(CFG_KEY, JSON.stringify({
+      owner: CFG.owner, repo: CFG.repo, branch: CFG.branch, root: CFG.root
+    }));
+    if (remember) localStorage.setItem(CFG_KEY + '_token', CFG.token);
+    else localStorage.removeItem(CFG_KEY + '_token');
+  }
+
+  /* ---------------- kapcsolodas ---------------- */
+  async function doConnect() {
+    CFG.token = ($('ghToken').value || '').trim();
+    CFG.owner = ($('ghOwner').value || '').trim() || 'laci7912';
+    CFG.repo = ($('ghRepo').value || '').trim() || 'aas-lab-data';
+    CFG.branch = ($('ghBranch').value || '').trim() || 'main';
+    if (!CFG.token) throw new Error('Add meg a GitHub tokent.');
+    const info = await verifyRepo();
+    sessionStorage.setItem(TOK_SESSION, CFG.token);
+    savePrefs($('ghRemember').checked);
+    if (info.private !== true) toast('Figyelem: ez a repó publikus — az adatok nem ide valók!', true);
+
+    let adm = null;
+    try { adm = await ghReadJson('admin/admin.json'); }
+    catch (e) { throw new Error('Az admin/admin.json nem olvasható: ' + e.message); }
+
+    if (!adm) { showSetup(); return; }
+    const s = readSession();
+    if (s && Array.isArray(adm.data.admins) &&
+        adm.data.admins.some((a) => String(a.username).toLowerCase() === String(s.user).toLowerCase() && a.enabled !== false)) {
+      showApp(s);
+      return;
+    }
+    showLogin();
+  }
+
+  $('connectForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    setErr('connectErr', '');
+    const btn = $('connectBtn');
+    btn.disabled = true; btn.textContent = 'Kapcsolódás…';
+    try { await doConnect(); }
+    catch (e) { setErr('connectErr', e.message || 'Kapcsolódási hiba.'); }
+    finally { btn.disabled = false; btn.textContent = 'Kapcsolódás'; }
+  });
+
+  /* ---------------- admin belepes ---------------- */
+  async function adminLogin() {
+    const username = ($('au').value || '').trim();
+    const password = $('ap').value;
+    if (!username || !password) throw new Error('Add meg a nevet és a jelszót.');
+    const adm = await ghReadJson('admin/admin.json');
+    if (!adm) { showSetup(); throw new Error('Nincs admin/admin.json — hozd létre az első admint.'); }
+    const list = Array.isArray(adm.data.admins) ? adm.data.admins : [];
+    const acc = list.find((a) => String(a.username).toLowerCase() === username.toLowerCase());
+    if (!acc || acc.enabled === false) throw new Error('Hibás admin felhasználónév vagy jelszó.');
+    const ok = await pbkdf2Verify(password, String(acc.pw || ''));
+    if (!ok) throw new Error('Hibás admin felhasználónév vagy jelszó.');
+    const s = { user: String(acc.username), display: acc.displayName || String(acc.username) };
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(s));
+    $('ap').value = '';
+    showApp(s);
+  }
+
+  $('loginForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    setErr('loginErr', '');
+    const btn = $('loginBtn');
+    btn.disabled = true; btn.textContent = 'Belépés…';
+    try { await adminLogin(); }
+    catch (e) { setErr('loginErr', e.message || 'Sikertelen belépés.'); }
+    finally { btn.disabled = false; btn.textContent = 'Belépés'; }
+  });
+
+  /* ---------------- elso admin ---------------- */
+  async function createFirstAdmin() {
+    const username = ($('setupName').value || '').trim().toLowerCase();
+    const display = ($('setupDisplay').value || '').trim();
+    const pw = $('setupPw').value;
+    const pw2 = $('setupPw2').value;
+    if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(username)) throw new Error('Érvénytelen felhasználónév (a-z, 0-9, . _ -).');
+    if (pw !== pw2) throw new Error('A két jelszó nem egyezik.');
+    if (pw.length < 6) throw new Error('A jelszó legalább 6 karakter legyen.');
+    const cur = await ghReadJson('admin/admin.json');
+    if (cur) throw new Error('Már létezik admin/admin.json — jelentkezz be.');
+    const doc = {
+      version: 1,
+      admins: [{
+        username: username,
+        displayName: display || username,
+        enabled: true,
+        pw: await pbkdf2Hash(pw),
+        created: new Date().toISOString()
+      }]
+    };
+    await ghWriteJson('admin/admin.json', doc, null, 'admin: első admin létrehozás');
+    const s = { user: username, display: display || username };
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(s));
+    showApp(s);
+    toast('Első admin létrehozva: ' + username);
+  }
+
+  $('setupForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    setErr('setupErr', '');
+    const btn = $('setupBtn');
+    btn.disabled = true; btn.textContent = 'Létrehozás…';
+    try { await createFirstAdmin(); }
+    catch (e) { setErr('setupErr', e.message || 'Hiba a létrehozáskor.'); }
+    finally { btn.disabled = false; btn.textContent = 'Admin létrehozása'; }
+  });
+
+  $('btnBackConnect').addEventListener('click', showConnect);
+  $('btnBackConnect2').addEventListener('click', showConnect);
+  $('btnSettings').addEventListener('click', showConnect);
+
+  $('btnLogout').addEventListener('click', () => {
+    sessionStorage.removeItem(SESSION_KEY);
+    session = null;
+    showLogin();
+  });
+
+  /* ---------------- szem ikonok ---------------- */
+  function setPwVisible(inputId, btnId, visible) {
+    const inp = $(inputId), btn = $(btnId);
+    if (!inp || !btn) return;
+    inp.type = visible ? 'text' : 'password';
+    btn.classList.toggle('shown', visible);
+    btn.title = visible ? 'Elrejtés' : 'Mutatás';
+  }
+  function wireEye(inputId, btnId) {
+    $(btnId).addEventListener('click', () => {
+      setPwVisible(inputId, btnId, $(inputId).type === 'password');
+      $(inputId).focus();
+    });
+  }
+  wireEye('ghToken', 'btnTokenEye');
+  wireEye('setupPw', 'btnSetupEye');
+  wireEye('setupPw2', 'btnSetup2Eye');
+  wireEye('uPw', 'btnPwEye');
+  wireEye('uPw2', 'btnPw2Eye');
+
+  /* ---------------- tabs ---------------- */
+  const panes = { users: 'paneUsers', log: 'paneLog', status: 'paneStatus' };
+  document.querySelectorAll('.tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      currentTab = btn.getAttribute('data-tab');
+      document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('on', b === btn));
+      for (const k in panes) $(panes[k]).hidden = (k !== currentTab);
+      if (currentTab === 'log') loadDays();
+      if (currentTab === 'status') loadStatus();
+      if (currentTab === 'users') loadUsers();
+    });
+  });
+
+  /* ---------------- felhasznalok (UI) ---------------- */
+  async function loadUsers() {
+    try {
+      usersCache = await listUsers();
+      renderUsers();
+    } catch (e) {
+      toast('Nem sikerült betölteni a felhasználókat: ' + e.message, true);
+    }
+  }
+
+  function renderUsers() {
+    const q = ($('userSearch').value || '').trim().toLowerCase();
+    const list = usersCache.filter((u) =>
+      !q || (u.username || '').toLowerCase().includes(q) ||
+      (u.displayName || '').toLowerCase().includes(q));
+    const tb = $('usersTable').querySelector('tbody');
+    tb.innerHTML = list.map((u) => {
+      const created = (u.created || '').slice(0, 10);
+      return `<tr>
+        <td class="mono">${esc(u.username)}</td>
+        <td>${esc(u.displayName || '—')}</td>
+        <td><span class="pill ${u.role === 'admin' ? 'admin' : 'user'}">${esc(u.role)}</span></td>
+        <td><span class="pill ${u.enabled ? 'on' : 'off'}">${u.enabled ? 'aktív' : 'letiltva'}</span></td>
+        <td class="mono">${esc(created)}</td>
+        <td class="right">
+          <button class="btn small" data-act="edit" data-u="${esc(u.username)}">szerkeszt</button>
+          <button class="btn small" data-act="toggle" data-u="${esc(u.username)}" data-en="${u.enabled ? '0' : '1'}">${u.enabled ? 'letilt' : 'engedélyez'}</button>
+          <button class="btn small danger" data-act="del" data-u="${esc(u.username)}">törlés</button>
+        </td>
+      </tr>`;
+    }).join('');
+    $('usersEmpty').hidden = list.length > 0;
+    $('usersTable').hidden = list.length === 0;
+  }
+
+  $('userSearch').addEventListener('input', renderUsers);
+  $('btnReloadUsers').addEventListener('click', loadUsers);
+
+  $('usersTable').addEventListener('click', async (ev) => {
+    const btn = ev.target.closest('button[data-act]');
+    if (!btn) return;
+    const act = btn.getAttribute('data-act');
+    const name = btn.getAttribute('data-u');
+    if (act === 'edit') {
+      const u = usersCache.find((x) => x.username === name);
+      openUserDlg(u || { username: name });
+    } else if (act === 'toggle') {
+      const enabled = btn.getAttribute('data-en') === '1';
+      btn.disabled = true;
+      try {
+        const u = usersCache.find((x) => x.username === name) || {};
+        await saveUser({
+          username: name, displayName: u.displayName || '', role: u.role || 'user',
+          enabled: enabled, password: '', note: u.note || ''
+        });
+        toast(enabled ? 'Engedélyezve: ' + name : 'Letiltva: ' + name);
+        loadUsers();
+      } catch (e) {
+        toast(e.message || 'Hiba.', true);
+        btn.disabled = false;
+      }
+    } else if (act === 'del') {
+      if (!confirm('Biztosan törlöd: ' + name + '?')) return;
+      btn.disabled = true;
+      try {
+        await deleteUser(name);
+        toast('Törölve: ' + name);
+        loadUsers();
+      } catch (e) {
+        toast(e.message || 'Hiba.', true);
+        btn.disabled = false;
+      }
+    }
+  });
+
+  /* ---------------- user dialog ---------------- */
+  const dlg = $('userDlg');
+
+  function openUserDlg(u) {
+    editingName = u && u.username ? u.username : null;
+    $('userDlgTitle').textContent = editingName ? 'Felhasználó szerkesztése' : 'Új felhasználó';
+    $('uName').value = u.username || '';
+    $('uName').disabled = !!editingName;
+    $('uDisplay').value = u.displayName || '';
+    $('uRole').value = u.role === 'admin' ? 'admin' : 'user';
+    $('uEnabled').value = (u.enabled === false) ? 'false' : 'true';
+    $('uPw').value = '';
+    $('uPw2').value = '';
+    setPwVisible('uPw', 'btnPwEye', false);
+    setPwVisible('uPw2', 'btnPw2Eye', false);
+    $('uNote').value = u.note || '';
+    $('pwHint').textContent = editingName ? '(üresen hagyva marad a régi)' : '(kötelező)';
+    setErr('userErr', '');
+    if (typeof dlg.showModal === 'function') dlg.showModal();
+    else dlg.setAttribute('open', '');
+    setTimeout(() => $('uName').focus(), 30);
+  }
+  function closeUserDlg() {
+    if (typeof dlg.close === 'function') dlg.close();
+    else dlg.removeAttribute('open');
+    editingName = null;
+  }
+
+  $('btnNewUser').addEventListener('click', () => openUserDlg({}));
+  $('userCancel').addEventListener('click', closeUserDlg);
+
+  $('btnGenPw').addEventListener('click', () => {
+    const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let out = '';
+    const buf = new Uint32Array(12);
+    (window.crypto || window.msCrypto).getRandomValues(buf);
+    for (let i = 0; i < 12; i++) out += chars[buf[i] % chars.length];
+    $('uPw').value = out;
+    $('uPw2').value = out;
+    setPwVisible('uPw', 'btnPwEye', true);
+    setPwVisible('uPw2', 'btnPw2Eye', true);
+    $('uPw').select();
+  });
+
+  $('userSave').addEventListener('click', async () => {
+    setErr('userErr', '');
+    const username = ($('uName').value || '').trim();
+    const displayName = ($('uDisplay').value || '').trim();
+    const role = $('uRole').value;
+    const enabled = $('uEnabled').value === 'true';
+    const password = $('uPw').value;
+    const password2 = $('uPw2').value;
+    const note = ($('uNote').value || '').trim();
+
+    if (!username) { setErr('userErr', 'A felhasználónév kell.'); return; }
+    if (!editingName && !password) { setErr('userErr', 'Új felhasználónál a jelszó kötelező.'); return; }
+    if (password || password2) {
+      if (password !== password2) { setErr('userErr', 'A két jelszó nem egyezik.'); return; }
+      if (password.length < 6) { setErr('userErr', 'A jelszó legalább 6 karakter legyen.'); return; }
+    }
+
+    const btn = $('userSave');
+    btn.disabled = true; btn.textContent = 'Mentés…';
+    try {
+      await saveUser({ username, displayName, role, enabled, password, note });
+      toast('Mentve: ' + username);
+      closeUserDlg();
+      loadUsers();
+    } catch (e) {
+      setErr('userErr', e.message || 'Mentési hiba.');
+    } finally {
+      btn.disabled = false; btn.textContent = 'Mentés';
+    }
+  });
+
+  /* ---------------- naplo (UI) ---------------- */
+  const ACTION_LABEL = {
+    'login': 'belépés', 'login.fail': 'sikertelen belépés', 'logout': 'kilépés',
+    'vm.start': 'VM indítás', 'vm.stop': 'VM leállítás', 'vm.restart': 'VM újraindítás',
+    'lab.in': 'laborba be', 'lab.out': 'laborból ki', 'rdp.open': 'RDP megnyitás',
+    'segment.rename': 'szegmens átnevezés', 'role.set': 'szerep beállítás',
+    'vlan.change': 'VLAN változás', 'lab.rename': 'labor átnevezés',
+    'panel.start': 'panel indítás', 'panel.stop': 'panel leállítás',
+    'net.online': 'net online', 'net.offline': 'net offline',
+    'vrde.on': 'VRDE be', 'vrde.off': 'VRDE ki',
+    'admin.login': 'admin belépés', 'admin.login.fail': 'sikertelen admin belépés',
+    'admin.logout': 'admin kilépés',
+    'admin.user.save': 'felhasználó mentés',
+    'admin.user.enabled': 'felhasználó tiltás/engedélyezés',
+    'admin.user.delete': 'felhasználó törlés',
+    'admin.log.delete': 'napi napló törlés'
+  };
+
+  async function loadDays() {
+    const scope = $('logScope').value || 'all';
+    let days = [];
+    try { days = await listDays(scope); }
+    catch (e) { toast('Nem sikerült a napok listája: ' + e.message, true); }
+    const sel = $('logDate');
+    const today = new Date().toISOString().slice(0, 10);
+    if (!days.includes(today)) days.unshift(today);
+    const prev = sel.value;
+    sel.innerHTML = days.map((d) => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
+    sel.value = (prev && days.includes(prev)) ? prev : days[0];
+    loadLog();
+  }
+
+  let lastLogEvents = [];
+
+  async function loadLog() {
+    const date = $('logDate').value;
+    if (!date) return;
+    const scope = $('logScope').value || 'all';
+    try {
+      const day = await loadDay(date, scope);
+      lastLogEvents = Array.isArray(day.events) ? day.events : [];
+      renderLog(lastLogEvents);
+    } catch (e) {
+      toast('Nem sikerült betölteni a naplót: ' + e.message, true);
+    }
+  }
+
+  const openUsers = new Set();
+
+  function fmtTs(ts) {
+    return String(ts || '').replace('T', ' ').slice(0, 19);
+  }
+
+  function eventRow(e) {
+    const sc = e.scope === 'auth'
+      ? '<span class="pill admin">belépés</span>'
+      : '<span class="pill user">VM</span>';
+    const label = ACTION_LABEL[e.action] || e.action || '';
+    return `<tr>
+      <td class="mono" style="width:150px">${esc(fmtTs(e.ts))}</td>
+      <td style="width:80px">${sc}</td>
+      <td style="width:160px">${esc(label)}</td>
+      <td style="width:50px">${e.ok === false ? '<span style="color:#f87171">✗</span>' : '<span style="color:#34d399">✓</span>'}</td>
+      <td class="mono">${esc(e.detail || '')}</td>
+    </tr>`;
+  }
+
+  function renderLog(events) {
+    const q = ($('logFilter').value || '').trim().toLowerCase();
+    const list = events.filter((e) => {
+      if (!q) return true;
+      return ((e.user || '') + ' ' + (e.action || '') + ' ' + (e.detail || '')).toLowerCase().includes(q);
+    });
+
+    const groups = new Map();
+    for (const e of list) {
+      const k = e.user || '';
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(e);
+    }
+    const arr = Array.from(groups.entries()).map(([user, evts]) => {
+      const last = evts.reduce((m, e) => ((e.ts || '') > m ? (e.ts || '') : m), '');
+      return { user: user, evts: evts, last: last };
+    }).sort((a, b) => b.last.localeCompare(a.last));
+
+    $('logGroups').innerHTML = arr.map((g) => {
+      const key = g.user || '__none';
+      const open = openUsers.has(key);
+      const authCount = g.evts.filter((e) => e.scope === 'auth').length;
+      const vmCount = g.evts.length - authCount;
+      const failCount = g.evts.filter((e) => e.ok === false).length;
+      const label = g.user ? esc(g.user) : '<span class="muted">rendszer / nincs user</span>';
+      const rows = g.evts.slice().sort((a, b) => String(b.ts || '').localeCompare(String(a.ts || '')));
+      const date = $('logDate').value || '';
+      const ukey = g.user || '__system__';
+      const acts = `<span class="uacts">
+        <button class="btn small" type="button" data-act="json" data-u="${esc(ukey)}"
+          title="Napi napló mentése JSON fájlba">JSON</button>
+        <button class="btn small danger" type="button" data-act="delday" data-u="${esc(ukey)}"
+          title="${g.user ? 'A felhasználó' : 'A rendszer'} napi naplójának törlése (mindkét naplóból)">törlés</button>
+      </span>`;
+      return `<div class="ugroup ${open ? 'open' : ''}">
+        <div class="ughead" role="button" tabindex="0" data-key="${esc(key)}">
+          <span class="chev">${open ? '▾' : '▸'}</span>
+          <span class="uname">${label}</span>
+          <span class="muted">${g.evts.length} esemény</span>
+          ${authCount ? `<span class="pill admin">${authCount} belépés</span>` : ''}
+          ${vmCount ? `<span class="pill user">${vmCount} VM</span>` : ''}
+          ${failCount ? `<span class="pill off">${failCount} hiba</span>` : ''}
+          <span class="spacer"></span>
+          ${acts}
+          <span class="mono muted">${esc(fmtTs(g.last))}</span>
+        </div>
+        <div class="ugbody"${open ? '' : ' hidden'}>
+          <table class="grid inner">
+            <thead><tr>
+              <th>Idő</th><th>Típus</th><th>Művelet</th><th>OK</th><th>Részlet</th>
+            </tr></thead>
+            <tbody>${rows.map(eventRow).join('')}</tbody>
+          </table>
+        </div>
+      </div>`;
+    }).join('');
+
+    $('logGroups').hidden = arr.length === 0;
+    $('logEmpty').hidden = arr.length > 0;
+    $('logMeta').textContent = list.length + ' esemény · ' + arr.length + ' felhasználó';
+  }
+
+  function toggleUserGroup(key) {
+    if (openUsers.has(key)) openUsers.delete(key); else openUsers.add(key);
+    renderLog(lastLogEvents);
+  }
+
+  $('logGroups').addEventListener('click', async (ev) => {
+    const actBtn = ev.target.closest('button[data-act]');
+    if (actBtn) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const act = actBtn.getAttribute('data-act');
+      const u = actBtn.getAttribute('data-u');
+      const date = $('logDate').value;
+      if (act === 'json') {
+        downloadUserDay(u, date, lastLogEvents);
+        return;
+      }
+      if (act === 'delday') {
+        const what = (u === '__system__')
+          ? 'a rendszer (user nélküli) eseményeit'
+          : '„' + u + '” teljes napi naplóját';
+        if (!confirm('Törlöd ' + what + ' (' + date + ')?\n\nEz mindkét naplóból (belépések és VM) törli az eseményeket.')) return;
+        actBtn.disabled = true;
+        try {
+          const removed = await deleteUserDay(u, date);
+          const who = (u === '__system__') ? 'rendszer' : u;
+          toast('Törölve: ' + who + ' / ' + date + ' (' + removed + ' esemény)');
+          loadLog();
+        } catch (e) {
+          toast(e.message || 'Törlési hiba.', true);
+          actBtn.disabled = false;
+        }
+      }
+      return;
+    }
+    const head = ev.target.closest('.ughead');
+    if (!head) return;
+    toggleUserGroup(head.getAttribute('data-key'));
+  });
+
+  $('logGroups').addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    const head = ev.target.closest('.ughead');
+    if (!head || ev.target.closest('a,button')) return;
+    ev.preventDefault();
+    toggleUserGroup(head.getAttribute('data-key'));
+  });
+
+  $('logDate').addEventListener('change', loadLog);
+  $('logScope').addEventListener('change', loadDays);
+  $('logFilter').addEventListener('input', () => renderLog(lastLogEvents));
+  $('btnReloadLog').addEventListener('click', loadLog);
+
+  /* ---------------- allapot (UI) ---------------- */
+  const PRESENCE_STATE = {
+    active: ['on', 'bejelentkezve'],
+    ended: ['off', 'kilépett'],
+    expired: ['off', 'lejárt'],
+    failed: ['off', 'sikertelen']
+  };
+  function fmtAge(min) {
+    if (min < 0) return 'n/a';
+    if (min < 1) return 'most';
+    if (min < 60) return min + ' perce';
+    const h = Math.floor(min / 60);
+    if (h < 24) return h + ' órája';
+    return Math.floor(h / 24) + ' napja';
+  }
+
+  function renderPresence(users) {
+    const tb = $('presenceTable').querySelector('tbody');
+    tb.innerHTML = users.map((u) => {
+      const st = PRESENCE_STATE[u.state] || PRESENCE_STATE.ended;
+      const last = ACTION_LABEL[u.lastAction] || u.lastAction || '';
+      return `<tr>
+        <td class="mono">${esc(u.user)}</td>
+        <td><span class="pill ${st[0]}">${st[1]}</span></td>
+        <td class="mono">${esc(u.host || '—')}</td>
+        <td>${esc(last)}</td>
+        <td class="muted">${esc(fmtAge(u.ageMinutes))}</td>
+      </tr>`;
+    }).join('');
+    $('presenceEmpty').hidden = users.length > 0;
+    $('presenceTable').hidden = users.length === 0;
+  }
+
+  async function loadStatus() {
+    try {
+      const dat = await loadStatusData();
+      renderPresence(dat.users);
+      $('statusCards').innerHTML = dat.hosts.map((h) => {
+        const age = (h.ageMinutes >= 0) ? (h.ageMinutes + ' perc') : 'n/a';
+        return `<div class="scard">
+          <h3><span class="dot ${h.online ? 'ok' : 'bad'}"></span> ${esc(h.host || '?')}</h3>
+          <div class="row"><span>Állapot</span><b>${h.online ? 'online' : 'offline'}</b></div>
+          <div class="row"><span>Utoljára látva</span><b>${esc(age)}</b></div>
+          <div class="row"><span>Függő esemény</span><b>${esc(h.pending)}</b></div>
+          <div class="row"><span>Utolsó user</span><b>${esc(h.user || '—')}</b></div>
+          <div class="row"><span>Verzió</span><b class="mono">${esc(h.panelVersion || '—')}</b></div>
+        </div>`;
+      }).join('');
+      $('statusEmpty').hidden = dat.hosts.length > 0;
+      $('statusCards').hidden = dat.hosts.length === 0;
+    } catch (e) {
+      toast('Nem sikerült betölteni az állapotot: ' + e.message, true);
+    }
+  }
+  $('btnReloadStatus').addEventListener('click', loadStatus);
+
+  /* ---------------- inditas ---------------- */
+  loadPrefs();
+  showConnect();
+  const savedTok = sessionStorage.getItem(TOK_SESSION) || localStorage.getItem(CFG_KEY + '_token') || '';
+  if (savedTok) {
+    // csendes ujracsatlakozas
+    (async () => {
+      try {
+        CFG.token = savedTok;
+        await verifyRepo();
+        let adm = null;
+        try { adm = await ghReadJson('admin/admin.json'); } catch (e) { adm = null; }
+        if (!adm) { showSetup(); return; }
+        const s = readSession();
+        if (s && Array.isArray(adm.data.admins) &&
+            adm.data.admins.some((a) => String(a.username).toLowerCase() === String(s.user).toLowerCase() && a.enabled !== false)) {
+          showApp(s);
+        } else {
+          showLogin();
+        }
+      } catch (e) {
+        showConnect();
+      }
+    })();
+  }
+})();
