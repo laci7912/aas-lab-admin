@@ -1358,15 +1358,6 @@
         const B = anchor(eps[1].di, pos[eps[0].di].cx, pos[eps[0].di].cy);
         s += `<path d="${cable(A, B)}" fill="none" stroke="${col}" stroke-width="1.6" stroke-linecap="round" opacity=".85"/>`;
         s += plug(A, col) + plug(B, col);
-        const sub = `${shortName(devs[eps[0].di].template || devs[eps[0].di].vm, 12)}:${eps[0].iface || '?'} ↔ ${shortName(devs[eps[1].di].template || devs[eps[1].di].vm, 12)}:${eps[1].iface || '?'}`;
-        if (A.vert) {
-          const pA = pos[eps[0].di], pB = pos[eps[1].di];
-          const toRight = pA.x + NODE_W + 110 < W;
-          const lx = toRight ? pA.x + NODE_W + 64 : pA.x - 64;
-          s += pill(lx, (pA.y + NODE_H + pB.y) / 2, segLabel(seg, labId), null, col);
-        } else {
-          s += pill((A.x + B.x) / 2, (A.y + B.y) / 2, segLabel(seg, labId), sub, col);
-        }
       } else if (eps.length >= 3) {
         const hx = eps.reduce((a, e) => a + pos[e.di].cx, 0) / eps.length;
         const hy = eps.reduce((a, e) => a + pos[e.di].cy, 0) / eps.length;
@@ -1376,7 +1367,6 @@
           s += plug(A, col);
         });
         s += `<circle cx="${hx}" cy="${hy}" r="4.5" fill="#0c1728" stroke="${col}" stroke-width="1.6"/>`;
-        s += pill(hx, hy - 20, segLabel(seg, labId) + ' (' + eps.length + ')', null, col);
       }
     });
 
