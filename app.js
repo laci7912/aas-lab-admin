@@ -1455,7 +1455,6 @@
       </div>
       <div class="mhMeta">
         <span>Labor: <b class="mono">${esc(u.labId || '—')}</b></span>
-        <span>Snapshot: <b class="mono">${esc(u.snapshotName || '—')}</b></span>
         <span>Gépek: <b>${u.deviceCount || 0}</b>${u.running ? ` · <b style="color:#34d399">${u.running} fut</b>` : ''}</span>
         <span>Host: <b>${esc(u.host || '—')}</b>${u.host ? (u.hostOnline ? ' (online)' : ' (offline)') : ''}</span>
         <span>Utolsó belépés: <b>${esc(fmtAge(u.ageMinutes))}</b></span>
