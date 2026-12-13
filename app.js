@@ -177,7 +177,9 @@
           role: u.role || 'user',
           enabled: u.enabled !== false,
           created: u.created || '',
-          note: u.note || ''
+          note: u.note || '',
+          vboxGroup: u.vboxGroup || '',
+          mustChangePassword: u.mustChangePassword === true
         });
       } catch (e) { /* egy serult fajl ne allitsa meg a listat */ }
     }
@@ -191,19 +193,36 @@
     const path = 'users/' + n + '.json';
     const cur = await ghReadJson(path);
     let pw = cur && cur.data && cur.data.pw ? String(cur.data.pw) : '';
-    if (p.password) {
+    if (p.pwHash) {
+      pw = String(p.pwHash);
+    } else if (p.pw && /^pbkdf2_sha256\$/.test(String(p.pw))) {
+      pw = String(p.pw);
+    } else if (p.password) {
       if (p.password.length < 6) throw new Error('A jelszó legalább 6 karakter legyen.');
       pw = await pbkdf2Hash(p.password);
     }
     if (!pw) throw new Error('Új felhasználóhoz jelszó kell.');
+    let grp = '';
+    if (p.vboxGroup != null) {
+      grp = String(p.vboxGroup).trim().replace(/\\/g, '/').replace(/\/{2,}/g, '/');
+      if (grp && grp[0] !== '/') grp = '/' + grp;
+      grp = grp.replace(/\/+$/, '');
+    } else if (cur && cur.data && cur.data.vboxGroup) {
+      grp = String(cur.data.vboxGroup);
+    }
+    let must = false;
+    if (p.mustChangePassword != null) must = p.mustChangePassword === true;
+    else if (cur && cur.data) must = cur.data.mustChangePassword === true;
     const doc = {
       username: n,
       displayName: p.displayName || (cur && cur.data && cur.data.displayName) || n,
       role: p.role === 'admin' ? 'admin' : 'user',
       enabled: p.enabled !== false,
       pw: pw,
-      created: (cur && cur.data && cur.data.created) || new Date().toISOString(),
-      note: p.note || ''
+      created: (cur && cur.data && cur.data.created) || p.created || new Date().toISOString(),
+      note: p.note || '',
+      vboxGroup: grp,
+      mustChangePassword: must
     };
     await ghWriteJson(path, doc, cur ? cur.sha : null, 'admin: felhasználó mentés (' + n + ')');
     return { ok: true };
@@ -399,7 +418,7 @@
     $('connectForm').hidden = true;
     $('setupForm').hidden = true;
     $('loginForm').hidden = false;
-    $('loginRepo').textContent = CFG.owner + ' / ' + CFG.repo;
+    $('loginRepo').textContent = 'Kapcsolódva a privát adat-repóhoz.';
     setTimeout(() => $('au').focus(), 40);
   }
   function showSetup() {
@@ -418,8 +437,8 @@
     $('who').hidden = false;
     $('whoName').textContent = s.display || s.user;
     $('modeBadge').hidden = false;
-    $('modeBadge').textContent = 'GitHub · ' + CFG.owner + '/' + CFG.repo;
-    $('modeBadge').title = CFG.owner + '/' + CFG.repo + ' (' + CFG.branch + ')';
+    $('modeBadge').textContent = 'GitHub adatforrás';
+    $('modeBadge').title = 'Privát adat-repó (GitHub)';
     setErr('connectErr', '');
     setErr('loginErr', '');
     setErr('setupErr', '');
@@ -629,9 +648,12 @@
         <td>${esc(u.displayName || '—')}</td>
         <td><span class="pill ${u.role === 'admin' ? 'admin' : 'user'}">${esc(u.role)}</span></td>
         <td><span class="pill ${u.enabled ? 'on' : 'off'}">${u.enabled ? 'aktív' : 'letiltva'}</span></td>
+        <td class="mono">${u.vboxGroup ? esc(u.vboxGroup) : '<span class="muted">auto</span>'}</td>
+        <td>${u.mustChangePassword ? '<span class="pill off">kötelező</span>' : '<span class="muted">—</span>'}</td>
         <td class="mono">${esc(created)}</td>
         <td class="right">
           <button class="btn small" data-act="edit" data-u="${esc(u.username)}">szerkeszt</button>
+          <button class="btn small" data-act="force" data-u="${esc(u.username)}" data-f="${u.mustChangePassword ? '0' : '1'}">${u.mustChangePassword ? 'kényszer le' : 'kényszer'}</button>
           <button class="btn small" data-act="toggle" data-u="${esc(u.username)}" data-en="${u.enabled ? '0' : '1'}">${u.enabled ? 'letilt' : 'engedélyez'}</button>
           <button class="btn small danger" data-act="del" data-u="${esc(u.username)}">törlés</button>
         </td>
@@ -644,6 +666,77 @@
   $('userSearch').addEventListener('input', renderUsers);
   $('btnReloadUsers').addEventListener('click', loadUsers);
 
+  /* ---------------- import / export ---------------- */
+  $('btnExportUsers').addEventListener('click', async () => {
+    const btn = $('btnExportUsers');
+    btn.disabled = true;
+    try {
+      const files = await ghList('users');
+      const users = [];
+      for (const f of files) {
+        if (!/\.json$/i.test(f.name)) continue;
+        const r = await ghReadJson('users/' + f.name);
+        if (!r) continue;
+        const u = r.data || {};
+        users.push({
+          username: u.username || f.name.replace(/\.json$/i, ''),
+          displayName: u.displayName || '',
+          role: u.role || 'user',
+          enabled: u.enabled !== false,
+          pw: u.pw || '',
+          created: u.created || '',
+          note: u.note || '',
+          vboxGroup: u.vboxGroup || '',
+          mustChangePassword: u.mustChangePassword === true
+        });
+      }
+      users.sort((a, b) => String(a.username).localeCompare(String(b.username)));
+      const doc = { version: 1, exported: new Date().toISOString(), users: users };
+      const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'aas-users-' + new Date().toISOString().slice(0, 10) + '.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 3000);
+      toast('Export kész: ' + users.length + ' felhasználó');
+    } catch (e) {
+      toast('Export hiba: ' + (e.message || e), true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('btnImportUsers').addEventListener('click', () => $('importFile').click());
+  $('importFile').addEventListener('change', async () => {
+    const file = $('importFile').files[0];
+    if (!file) return;
+    const btn = $('btnImportUsers');
+    btn.disabled = true;
+    try {
+      const doc = JSON.parse(await file.text());
+      const users = Array.isArray(doc) ? doc : (doc.users || (doc.export && doc.export.users) || []);
+      if (!users.length) throw new Error('Nincs importálható felhasználó.');
+      if (!confirm('Importálás: ' + users.length + ' felhasználó.\nA meglévő azonos nevűek felülíródnak. Folytatod?')) return;
+      let okCount = 0;
+      const failed = [];
+      for (const u of users) {
+        try { await saveUser(u); okCount++; }
+        catch (e) { failed.push((u.username || '?') + ': ' + (e.message || e)); }
+      }
+      toast('Import: ' + okCount + ' mentve' + (failed.length ? ', ' + failed.length + ' hiba' : ''));
+      if (failed.length) alert('Sikertelen:\n' + failed.join('\n'));
+      loadUsers();
+    } catch (e) {
+      toast('Import hiba: ' + (e.message || e), true);
+    } finally {
+      btn.disabled = false;
+      $('importFile').value = '';
+    }
+  });
+
   $('usersTable').addEventListener('click', async (ev) => {
     const btn = ev.target.closest('button[data-act]');
     if (!btn) return;
@@ -652,6 +745,23 @@
     if (act === 'edit') {
       const u = usersCache.find((x) => x.username === name);
       openUserDlg(u || { username: name });
+    } else if (act === 'force') {
+      const must = btn.getAttribute('data-f') === '1';
+      btn.disabled = true;
+      try {
+        const u = usersCache.find((x) => x.username === name) || {};
+        btn.textContent = 'mentés…';
+        await saveUser({
+          username: name, displayName: u.displayName || '', role: u.role || 'user',
+          enabled: u.enabled !== false, password: '', note: u.note || '',
+          vboxGroup: u.vboxGroup || '', mustChangePassword: must
+        });
+        toast((must ? 'Kötelező jelszóváltás be: ' : 'Kötelező jelszóváltás ki: ') + name);
+        loadUsers();
+      } catch (e) {
+        toast(e.message || 'Hiba.', true);
+        btn.disabled = false;
+      }
     } else if (act === 'toggle') {
       const enabled = btn.getAttribute('data-en') === '1';
       btn.disabled = true;
@@ -659,7 +769,8 @@
         const u = usersCache.find((x) => x.username === name) || {};
         await saveUser({
           username: name, displayName: u.displayName || '', role: u.role || 'user',
-          enabled: enabled, password: '', note: u.note || ''
+          enabled: enabled, password: '', note: u.note || '',
+          vboxGroup: u.vboxGroup || '', mustChangePassword: u.mustChangePassword === true
         });
         toast(enabled ? 'Engedélyezve: ' + name : 'Letiltva: ' + name);
         loadUsers();
@@ -692,6 +803,9 @@
     $('uDisplay').value = u.displayName || '';
     $('uRole').value = u.role === 'admin' ? 'admin' : 'user';
     $('uEnabled').value = (u.enabled === false) ? 'false' : 'true';
+    $('uGroup').value = u.vboxGroup || '';
+    // uj felhasznalonal alapbol kenyszeritett jelszo-valtas (elso belepes)
+    $('uForce').value = ((editingName ? (u.mustChangePassword === true) : true)) ? 'true' : 'false';
     $('uPw').value = '';
     $('uPw2').value = '';
     setPwVisible('uPw', 'btnPwEye', false);
@@ -731,6 +845,8 @@
     const displayName = ($('uDisplay').value || '').trim();
     const role = $('uRole').value;
     const enabled = $('uEnabled').value === 'true';
+    const vboxGroup = ($('uGroup').value || '').trim();
+    const mustChangePassword = $('uForce').value === 'true';
     const password = $('uPw').value;
     const password2 = $('uPw2').value;
     const note = ($('uNote').value || '').trim();
@@ -745,7 +861,7 @@
     const btn = $('userSave');
     btn.disabled = true; btn.textContent = 'Mentés…';
     try {
-      await saveUser({ username, displayName, role, enabled, password, note });
+      await saveUser({ username, displayName, role, enabled, password, note, vboxGroup, mustChangePassword });
       toast('Mentve: ' + username);
       closeUserDlg();
       loadUsers();
@@ -772,6 +888,11 @@
     'admin.user.enabled': 'felhasználó tiltás/engedélyezés',
     'admin.user.delete': 'felhasználó törlés',
     'admin.log.delete': 'napi napló törlés',
+    'admin.user.force': 'jelszó kényszer be/ki',
+    'admin.user.import': 'felhasználó import',
+    'admin.user.export': 'felhasználó export',
+    'password.change': 'jelszó módosítás',
+    'password.change.fail': 'sikertelen jelszó módosítás',
     'lab.create': 'labor létrehozás', 'lab.device.add': 'eszköz hozzáadás',
     'lab.device.remove': 'eszköz törlés', 'lab.clear': 'labor ürítés',
     'lab.logout': 'kilépés (labor megtartva)', 'lab.destroy': 'kilépés (labor törölve)'
@@ -1086,7 +1207,8 @@
           }
         }
         const devices = devs.map((d) => ({
-          vm: String(d.vm || ''), template: String(d.template || ''), role: String(d.role || ''),
+          vm: String(d.vm || ''), template: String(d.template || ''),
+          label: String(d.label || d.template || ''), role: String(d.role || ''),
           port: d.port || '', segments: d.segments, state: String(d.state || ''),
           running: !!d.running, last: lastByVm[String(d.vm || '')] || null
         }));
@@ -1307,7 +1429,7 @@
     const pos = {};
     let maxRows = 0;
     usedCols.forEach((c, ci) => {
-      cols[c].sort((a, b) => String(devs[a].template || devs[a].vm).localeCompare(String(devs[b].template || devs[b].vm)));
+      cols[c].sort((a, b) => String(devs[a].label || devs[a].template || devs[a].vm).localeCompare(String(devs[b].label || devs[b].template || devs[b].vm)));
       cols[c].forEach((di, row) => {
         const x = PAD + ci * COL_GAP;
         const y = PAD + row * (NODE_H + GAP_Y);
@@ -1406,7 +1528,7 @@
       s += `<rect x="${p.x}" y="${p.y}" width="${NODE_W}" height="${NODE_H}" rx="7" fill="${on ? 'rgba(56,189,248,.13)' : '#0e1a2b'}" stroke="${on ? '#38bdf8' : '#22344d'}" stroke-width="${on ? 1.6 : 1}"/>`;
       s += `<g transform="translate(${p.cx - IW / 2},${p.y + 4}) scale(${SCALE})">${devArt(kind)}</g>`;
       s += `<circle cx="${p.x + 8}" cy="${p.y + 8}" r="2.6" fill="${st}"/>`;
-      s += `<text x="${p.cx}" y="${p.y + NODE_H - 16}" text-anchor="middle" fill="#e6edf7" font-size="8.6">${esc(shortName(d.template || d.vm, 14))}</text>`;
+      s += `<text x="${p.cx}" y="${p.y + NODE_H - 16}" text-anchor="middle" fill="#e6edf7" font-size="8.6">${esc(shortName(d.label || d.template || d.vm, 14))}</text>`;
       s += `<text x="${p.cx}" y="${p.y + NODE_H - 6}" text-anchor="middle" fill="#8ba0bd" font-size="7">${esc(d.role || '')}${d.port ? ' · ' + esc(d.port) : ''}</text>`;
       s += `</g>`;
     });
@@ -1426,7 +1548,7 @@
       const when = d.last ? fmtTs(d.last.ts) : '';
       return `<tr class="clickRow ${d.vm === monSelVm ? 'on' : ''}" data-vm="${esc(d.vm)}">
         <td class="mono">${esc(d.vm)}</td>
-        <td>${esc(d.template || '')}</td>
+        <td>${esc(d.label || d.template || '')}</td>
         <td>${esc(d.role || '')}</td>
         <td class="mono">${esc(segList(d).join(', ') || '—')}</td>
         <td class="mono">${esc(d.port || '')}</td>
