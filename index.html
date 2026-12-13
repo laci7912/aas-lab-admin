@@ -45,11 +45,11 @@
       <div class="row3">
         <div>
           <label for="ghOwner">Tulajdonos</label>
-          <input id="ghOwner" type="text" spellcheck="false" placeholder="laci7912">
+          <input id="ghOwner" type="text" spellcheck="false" placeholder="felhasználónév">
         </div>
         <div>
           <label for="ghRepo">Adat-repó</label>
-          <input id="ghRepo" type="text" spellcheck="false" placeholder="aas-lab-data">
+          <input id="ghRepo" type="text" spellcheck="false" placeholder="repó neve">
         </div>
         <div>
           <label for="ghBranch">Branch</label>
@@ -143,12 +143,15 @@
         <input id="userSearch" type="search" placeholder="Keresés név szerint…">
         <div class="spacer"></div>
         <button class="btn primary" id="btnNewUser">+ Új felhasználó</button>
+        <button class="btn" id="btnExportUsers" title="Felhasználók exportja (JSON, jelszó-hash-sel)">↓ Export</button>
+        <button class="btn" id="btnImportUsers" title="Felhasználók importja (JSON)">↑ Import</button>
+        <input type="file" id="importFile" accept="application/json,.json" hidden>
         <button class="btn" id="btnReloadUsers">↻</button>
       </div>
       <table class="grid" id="usersTable">
         <thead><tr>
           <th>Felhasználónév</th><th>Név</th><th>Szerep</th><th>Állapot</th>
-          <th>Létrehozva</th><th class="right">Műveletek</th>
+          <th>VBox csoport</th><th>Jelszó</th><th>Létrehozva</th><th class="right">Műveletek</th>
         </tr></thead>
         <tbody></tbody>
       </table>
@@ -257,6 +260,18 @@
       </div>
     </div>
 
+    <div class="row2">
+      <div>
+        <label>VirtualBox csoport</label>
+        <input id="uGroup" type="text" spellcheck="false" placeholder="/KOV-05BDC (üres = automatikus)">
+      </div>
+      <div>
+        <label>Jelszó kényszer</label>
+        <select id="uForce"><option value="false">nincs</option><option value="true">kötelező váltás</option></select>
+      </div>
+    </div>
+    <div class="hint" style="margin-top:6px">A csoportot a labor első eszközének létrehozásakor veszi át a rendszer. Üresen hagyva a szokásos <code>/&lt;labId&gt;</code> jön létre.</div>
+
     <label>Jelszó <span class="muted" id="pwHint">(új felhasználónál kötelező)</span></label>
     <div class="pwrow">
       <div class="pwfield">
@@ -296,6 +311,6 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
