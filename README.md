@@ -30,6 +30,9 @@ systems/aas-lab/
 
 - felhasználók listázása, létrehozása, szerkesztése, tiltása, törlése;
 - jelszó beállítás/reset (megerősítő mező + szem ikon, PBKDF2 a böngészőben);
+- **kötelező jelszóváltás** be/ki (a labor a következő belépésnél kikényszeríti);
+- **VirtualBox csoport** hozzárendelése a userhez (szabad szöveg, pl. `/KOV-05BDC`);
+- **felhasználók importja/exportja** JSON-ban (a PBKDF2 hash-sel együtt, plaintext nélkül);
 - napló napok szerint, felhasználónként kinyitható csoportokban;
 - **Figyelő**: felhasználónkénti laborállapot a host heartbeatjéből (a panel
   `status/<host>.json` fájljába írt `labs` mező), a tanulói klienshez hasonló,
