@@ -794,6 +794,13 @@
     });
     const dl = $('groupList');
     if (dl) dl.innerHTML = vals.map((v) => `<option value="${esc(v)}"></option>`).join('');
+    const pick = $('uUserGroupPick');
+    if (pick) {
+      const prev = pick.value;
+      pick.innerHTML = '<option value="">meglévő csoport…</option>' +
+        vals.map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
+      pick.value = vals.includes(prev) ? prev : '';
+    }
   }
 
   function renderUsers() {
@@ -1182,6 +1189,8 @@
     $('uRole').value = u.role === 'admin' ? 'admin' : 'user';
     $('uEnabled').value = (u.enabled === false) ? 'false' : 'true';
     $('uUserGroup').value = u.userGroup || '';
+    const gp = $('uUserGroupPick');
+    if (gp) gp.value = groupValues().includes($('uUserGroup').value) ? $('uUserGroup').value : '';
     $('uGroup').value = u.vboxGroup || '';
     // uj felhasznalonal alapbol kenyszeritett jelszo-valtas (elso belepes)
     $('uForce').value = ((editingName ? (u.mustChangePassword === true) : true)) ? 'true' : 'false';
@@ -1204,6 +1213,19 @@
 
   $('btnNewUser').addEventListener('click', () => openUserDlg({}));
   $('userCancel').addEventListener('click', closeUserDlg);
+
+  // user-csoport: meglévő választható a lenyílóból, új beírható a mezőbe
+  const groupPick = $('uUserGroupPick');
+  const groupInput = $('uUserGroup');
+  if (groupPick && groupInput) {
+    groupPick.addEventListener('change', () => {
+      if (groupPick.value) groupInput.value = groupPick.value;
+      groupInput.focus();
+    });
+    groupInput.addEventListener('input', () => {
+      if (groupPick.value && groupPick.value !== groupInput.value.trim()) groupPick.value = '';
+    });
+  }
 
   $('btnGenPw').addEventListener('click', () => {
     const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';

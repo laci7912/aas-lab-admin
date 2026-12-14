@@ -140,6 +140,9 @@ dialog form{padding:20px 22px 18px; margin:0}
 dialog h2{margin:0 0 4px; font-size:17px}
 dialog label{margin-top:12px}
 .row2{display:grid; grid-template-columns:1fr 1fr; gap:12px}
+.combo{display:flex; gap:6px; align-items:center}
+.combo input{flex:1 1 auto; min-width:0}
+.combo select{flex:0 0 44%; min-width:0}
 .pwrow{display:flex; gap:8px}
 .pwrow .pwfield{flex:1}
 .pwfield{position:relative}

@@ -297,8 +297,14 @@
     <div class="row2">
       <div>
         <label>Csoport <span class="muted">(user-csoport)</span></label>
-        <input id="uUserGroup" type="text" list="groupList" spellcheck="false" maxlength="64" placeholder="pl. 10.A (üres = nincs)">
+        <div class="combo">
+          <input id="uUserGroup" type="text" list="groupList" spellcheck="false" maxlength="64" placeholder="pl. 10.A (üres = nincs)">
+          <select id="uUserGroupPick" title="Meglévő csoport kiválasztása">
+            <option value="">meglévő csoport…</option>
+          </select>
+        </div>
         <datalist id="groupList"></datalist>
+        <div class="hint" style="margin-top:4px">Új csoport beírható; a lenyílóból meglévő választható.</div>
       </div>
       <div>
         <label>VirtualBox csoport</label>
@@ -353,6 +359,6 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="app.js?v=11"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>
