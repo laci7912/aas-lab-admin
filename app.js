@@ -1080,6 +1080,8 @@
       'A meglévő azonos nevűek felülíródnak (a csoportjuk is).\n' +
       'Új felhasználóknál az első belépéskor kötelező a jelszóváltás.\n\n' +
       'A CSV jelszavakat tartalmaz — import után töröld a fájlt!\n\nFolytatod?')) return;
+    // A meglévő user állapotához (szerep, letiltás, jelszó-kényszer) kell a lista.
+    if (!usersCache.length) await loadUsers();
     const existing = new Set(usersCache.map((u) => String(u.username).toLowerCase()));
     const btn = $('csvImport');
     btn.disabled = true;
