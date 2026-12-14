@@ -1489,9 +1489,10 @@
       return `<tr>
         <td class="mono">${esc(u.user)}</td>
         <td><span class="pill ${st[0]}">${st[1]}</span></td>
-        <td class="mono">${esc(u.host || '—')}</td>
+        <td class="mono">${esc(u.host || '-')}</td>
         <td>${esc(last)}</td>
         <td class="muted">${esc(fmtAge(u.ageMinutes))}</td>
+        <td>${u.state === 'active' ? `<button class="btn small" data-unlock="${esc(u.user)}" title="A másik gépen lévő bejelentkezés feloldása">feloldás</button>` : '<span class="muted">-</span>'}</td>
       </tr>`;
     }).join('');
     $('presenceEmpty').hidden = users.length > 0;
@@ -1520,6 +1521,31 @@
     }
   }
   $('btnReloadStatus').addEventListener('click', loadStatus);
+
+  // A tanar feloldhatja a masik gepen levo bejelentkezest: a jelenlet
+  // fajlba "revoked" jelzes kerul, es a tulajdonos gep legkesobb ~90 s
+  // mulva kilepteti a usert.
+  $('presenceTable').addEventListener('click', async (ev) => {
+    const btn = ev.target.closest('button[data-unlock]');
+    if (!btn) return;
+    const user = String(btn.getAttribute('data-unlock') || '').toLowerCase();
+    if (!user) return;
+    if (!confirm('Feloldod a(z) ' + user + ' bejelentkezeset? A masik gepen a munkamenet legkesobb 1 percen belul megszunik.')) return;
+    btn.disabled = true;
+    try {
+      const rel = 'presence/' + user + '.json';
+      const cur = await ghReadJson(rel).catch(() => null);
+      const now = new Date().toISOString();
+      const obj = cur && cur.data
+        ? Object.assign({}, cur.data, { revoked: true, revokedAt: now, seen: now })
+        : { user: user, host: '', sidHash: '', revoked: true, revokedAt: now, seen: now };
+      await ghWriteJson(rel, obj, cur ? cur.sha : '', 'admin: belepes feloldasa (' + user + ')');
+      toast('Feloldva: ' + user);
+    } catch (e) {
+      toast(e.message || 'Nem sikerult feloldani.', true);
+    }
+    btn.disabled = false;
+  });
 
   /* ---------------- figyelo (userenkenti labor) ---------------- */
   let monUsers = [];
