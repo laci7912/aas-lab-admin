@@ -1089,11 +1089,12 @@
       btn.textContent = 'Importálás… ' + done + '/' + entries.length;
       try {
         const isNew = !existing.has(e.username);
+        const cur = isNew ? null : usersCache.find((u) => String(u.username).toLowerCase() === e.username);
         await saveUser({
           username: e.username,
           displayName: e.displayName || e.username,
-          role: 'user',
-          enabled: true,
+          role: (cur && cur.role === 'admin') ? 'admin' : 'user',
+          enabled: cur ? (cur.enabled !== false) : true,
           password: e.password,
           note: e.note || '',
           userGroup: e.userGroup || '',
