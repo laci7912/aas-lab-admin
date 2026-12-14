@@ -141,16 +141,20 @@
     <div class="tabpane" id="paneUsers">
       <div class="toolbar">
         <input id="userSearch" type="search" placeholder="Keresés név szerint…">
+        <select id="groupFilter" title="Szűrés user-csoportra"><option value="__all__">minden csoport</option></select>
         <div class="spacer"></div>
         <button class="btn primary" id="btnNewUser">+ Új felhasználó</button>
+        <button class="btn" id="btnTemplateUsers" title="CSV sablon letöltése (teljes név, felhasználónév, jelszó, csoport)">⤓ CSV sablon</button>
+        <button class="btn" id="btnCsvUsers" title="Tömeges felhasználó-felvitel CSV-ből">⇪ CSV import</button>
         <button class="btn" id="btnExportUsers" title="Felhasználók exportja (JSON, jelszó-hash-sel)">↓ Export</button>
         <button class="btn" id="btnImportUsers" title="Felhasználók importja (JSON)">↑ Import</button>
         <input type="file" id="importFile" accept="application/json,.json" hidden>
+        <input type="file" id="csvFile" accept="text/csv,.csv,text/plain" hidden>
         <button class="btn" id="btnReloadUsers">↻</button>
       </div>
       <table class="grid" id="usersTable">
         <thead><tr>
-          <th>Felhasználónév</th><th>Név</th><th>Szerep</th><th>Állapot</th>
+          <th>Felhasználónév</th><th>Név</th><th>Csoport</th><th>Szerep</th><th>Állapot</th>
           <th>VBox csoport</th><th>Jelszó</th><th>Létrehozva</th><th class="right">Műveletek</th>
         </tr></thead>
         <tbody></tbody>
@@ -170,8 +174,10 @@
           <option value="vm">VM események</option>
         </select>
         <input id="logFilter" type="search" placeholder="Szűrés (user, művelet, részlet)…">
+        <select id="logGroup" title="Napló szűrése user-csoportra"><option value="__all__">minden csoport</option></select>
         <div class="spacer"></div>
         <span class="muted" id="logMeta"></span>
+        <button class="btn" id="btnGroupLog" title="A kiválasztott csoport naplói ZIP-ben, felhasználónként külön fájlban">⇩ Csoport napló (ZIP)</button>
         <button class="btn" id="btnReloadLog">↻</button>
       </div>
       <div class="logHint muted">Kattints a felhasználó nevére a naplói kinyitásához.</div>
@@ -238,6 +244,34 @@
   </section>
 </main>
 
+<!-- ===================== CSV import dialog ===================== -->
+<dialog id="csvDlg">
+  <form method="dialog" id="csvForm">
+    <h2>Felhasználók importja CSV-ből</h2>
+    <p class="hint" style="margin-top:0">
+      A sablon oszlopai: <b>Teljes név; Felhasználónév; Jelszó; Csoport</b>.
+      A csoport oszlop elhagyható, ilyenkor a lenti csoportot kapják.
+      Pontosvesszős és vesszős CSV is jó.
+    </p>
+
+    <button class="btn wide ghost" type="button" id="btnCsvTemplate2">⤓ CSV sablon letöltése</button>
+
+    <label>CSV fájl</label>
+    <input id="csvInput" type="file" accept="text/csv,.csv,text/plain">
+
+    <label>Csoport, ha a CSV-ben nincs <span class="muted">(opcionális)</span></label>
+    <input id="csvGroup" type="text" list="groupList" spellcheck="false" maxlength="64" placeholder="pl. 10.A">
+
+    <div class="hint" id="csvPreview">Válassz fájlt a előnézethez.</div>
+    <div class="err" id="csvErr" hidden></div>
+
+    <div class="dlgBtns">
+      <button class="btn" type="button" id="csvCancel">Mégse</button>
+      <button class="btn primary" type="button" id="csvImport" disabled>Importálás</button>
+    </div>
+  </form>
+</dialog>
+
 <!-- ===================== user dialog ===================== -->
 <dialog id="userDlg">
   <form method="dialog" id="userForm">
@@ -262,15 +296,23 @@
 
     <div class="row2">
       <div>
+        <label>Csoport <span class="muted">(user-csoport)</span></label>
+        <input id="uUserGroup" type="text" list="groupList" spellcheck="false" maxlength="64" placeholder="pl. 10.A (üres = nincs)">
+        <datalist id="groupList"></datalist>
+      </div>
+      <div>
         <label>VirtualBox csoport</label>
         <input id="uGroup" type="text" spellcheck="false" placeholder="/KOV-05BDC (üres = automatikus)">
       </div>
+    </div>
+    <div class="row2">
       <div>
         <label>Jelszó kényszer</label>
         <select id="uForce"><option value="false">nincs</option><option value="true">kötelező váltás</option></select>
       </div>
+      <div></div>
     </div>
-    <div class="hint" style="margin-top:6px">A csoportot a labor első eszközének létrehozásakor veszi át a rendszer. Üresen hagyva a szokásos <code>/&lt;labId&gt;</code> jön létre.</div>
+    <div class="hint" style="margin-top:6px">A <b>VirtualBox csoportot</b> a labor első eszközének létrehozásakor veszi át a rendszer. Üresen hagyva a szokásos <code>/&lt;labId&gt;</code> jön létre. A <b>user-csoport</b> csak az admin szűréshez és a csoportos naplóletöltéshez kell.</div>
 
     <label>Jelszó <span class="muted" id="pwHint">(új felhasználónál kötelező)</span></label>
     <div class="pwrow">
@@ -311,6 +353,6 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

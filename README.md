@@ -32,8 +32,11 @@ systems/aas-lab/
 - jelszó beállítás/reset (megerősítő mező + szem ikon, PBKDF2 a böngészőben);
 - **kötelező jelszóváltás** be/ki (a labor a következő belépésnél kikényszeríti);
 - **VirtualBox csoport** hozzárendelése a userhez (szabad szöveg, pl. `/KOV-05BDC`);
+- **user-csoport** (a VirtualBox-csoporttól független címke) megadása, listaszűrés csoportra;
+- **CSV tömeges import** letölthető sablonnal (teljes név, felhasználónév, jelszó, csoport);
 - **felhasználók importja/exportja** JSON-ban (a PBKDF2 hash-sel együtt, plaintext nélkül);
 - napló napok szerint, felhasználónként kinyitható csoportokban;
+- **csoportos naplóletöltés** a kiválasztott napra ZIP-ben, felhasználónként külön JSON-fájllal;
 - **Figyelő**: felhasználónkénti laborállapot a host heartbeatjéből (a panel
   `status/<host>.json` fájljába írt `labs` mező), a tanulói klienshez hasonló,
   szerep-oszlopos topológiával: kicsi (64×48-as) eszközrajzok, természetes

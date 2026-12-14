@@ -178,6 +178,7 @@
           enabled: u.enabled !== false,
           created: u.created || '',
           note: u.note || '',
+          userGroup: u.userGroup || '',
           vboxGroup: u.vboxGroup || '',
           mustChangePassword: u.mustChangePassword === true
         });
@@ -210,6 +211,12 @@
     } else if (cur && cur.data && cur.data.vboxGroup) {
       grp = String(cur.data.vboxGroup);
     }
+    let ugrp = '';
+    if (p.userGroup !== undefined) {
+      ugrp = normUserGroup(p.userGroup) || '';
+    } else if (cur && cur.data && cur.data.userGroup) {
+      ugrp = String(cur.data.userGroup);
+    }
     let must = false;
     if (p.mustChangePassword != null) must = p.mustChangePassword === true;
     else if (cur && cur.data) must = cur.data.mustChangePassword === true;
@@ -221,11 +228,17 @@
       pw: pw,
       created: (cur && cur.data && cur.data.created) || p.created || new Date().toISOString(),
       note: p.note || '',
+      userGroup: ugrp,
       vboxGroup: grp,
       mustChangePassword: must
     };
     await ghWriteJson(path, doc, cur ? cur.sha : null, 'admin: felhasználó mentés (' + n + ')');
     return { ok: true };
+  }
+
+  function normUserGroup(v) {
+    if (v == null) return null;
+    return String(v).trim().replace(/\s+/g, ' ').slice(0, 64);
   }
 
   async function deleteUser(name) {
@@ -320,6 +333,129 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  }
+
+  /* ---------------- ZIP (tar helyett, bongeszoben) ---------------- */
+  const CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function crc32(u8) {
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  function zipStore(files) {
+    const enc = new TextEncoder();
+    const now = new Date();
+    const dosTime = ((now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1)) & 0xFFFF;
+    const dosDate = (((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate()) & 0xFFFF;
+    const parts = [], central = [];
+    let offset = 0;
+    files.forEach((f) => {
+      const name = enc.encode(f.name);
+      const data = typeof f.data === 'string' ? enc.encode(f.data) : f.data;
+      const crc = crc32(data);
+      const lh = new Uint8Array(30 + name.length);
+      const lv = new DataView(lh.buffer);
+      lv.setUint32(0, 0x04034b50, true); lv.setUint16(4, 20, true); lv.setUint16(6, 0x0800, true);
+      lv.setUint16(8, 0, true); lv.setUint16(10, dosTime, true); lv.setUint16(12, dosDate, true);
+      lv.setUint32(14, crc, true); lv.setUint32(18, data.length, true); lv.setUint32(22, data.length, true);
+      lv.setUint16(26, name.length, true); lv.setUint16(28, 0, true);
+      lh.set(name, 30);
+      parts.push(lh, data);
+      const cd = new Uint8Array(46 + name.length);
+      const cv = new DataView(cd.buffer);
+      cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true); cv.setUint16(10, 0, true);
+      cv.setUint16(12, dosTime, true); cv.setUint16(14, dosDate, true);
+      cv.setUint32(16, crc, true); cv.setUint32(20, data.length, true); cv.setUint32(24, data.length, true);
+      cv.setUint16(28, name.length, true); cv.setUint16(30, 0, true); cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true); cv.setUint16(36, 0, true); cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      cd.set(name, 46);
+      central.push(cd);
+      offset += lh.length + data.length;
+    });
+    let cdSize = 0;
+    central.forEach((c) => { cdSize += c.length; });
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(8, files.length, true); ev.setUint16(10, files.length, true);
+    ev.setUint32(12, cdSize, true); ev.setUint32(16, offset, true); ev.setUint16(20, 0, true);
+    return new Blob(parts.concat(central, [eocd]), { type: 'application/zip' });
+  }
+
+  async function downloadGroupLogs() {
+    const group = $('logGroup').value || '__all__';
+    const date = $('logDate').value;
+    if (!date) { toast('Nincs kiválasztott nap.', true); return; }
+    if (!usersCache.length) { try { await loadUsers(); } catch (e) { /* lentebb kiderul */ } }
+    let members = usersCache;
+    if (group === '__none__') members = usersCache.filter((u) => !u.userGroup);
+    else if (group !== '__all__') members = usersCache.filter((u) => u.userGroup === group);
+    members = members.slice().sort((a, b) => String(a.username).localeCompare(String(b.username)));
+    if (!members.length) { toast('Nincs felhasználó ebben a csoportban.', true); return; }
+    if (members.length > 60 &&
+        !confirm(members.length + ' felhasználó naplója készül el. Folytatod?')) return;
+    const btn = $('btnGroupLog');
+    btn.disabled = true;
+    btn.textContent = 'Készítés…';
+    try {
+      const scope = $('logScope').value || 'all';
+      const parts = await Promise.all(scopesFor(scope).map((s) =>
+        readDayFile(s, date).catch(() => ({ scope: s, date: date, events: [] }))));
+      let events = [];
+      parts.forEach((p) => { p.events.forEach((e) => events.push(Object.assign({ scope: p.scope }, e))); });
+      events.sort((a, b) => String(a.ts || '').localeCompare(String(b.ts || '')));
+      const groupLabel = group === '__all__' ? '(minden csoport)' : group === '__none__' ? '(nincs csoport)' : group;
+      const summary = {
+        group: groupLabel, date: date, scope: scope,
+        generated: new Date().toISOString(), users: []
+      };
+      const files = [];
+      for (const u of members) {
+        const name = String(u.username).toLowerCase();
+        const visible = events.filter((e) => String(e.user || '').toLowerCase() === name);
+        files.push({
+          name: 'naplo-' + name + '-' + date + '.json',
+          data: JSON.stringify({
+            user: name,
+            displayName: u.displayName || '',
+            group: u.userGroup || '',
+            date: date, scope: scope, count: visible.length,
+            generated: new Date().toISOString(),
+            events: visible
+          }, null, 2)
+        });
+        summary.users.push({
+          username: name, displayName: u.displayName || '',
+          group: u.userGroup || '', events: visible.length
+        });
+      }
+      files.push({ name: '_csoport-osszesito-' + date + '.json', data: JSON.stringify(summary, null, 2) });
+      const safe = groupLabel.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'csoport';
+      const blob = zipStore(files);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'naplo-' + safe + '-' + date + '.zip';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      toast('Csoport napló kész: ' + members.length + ' felhasználó, ' + files.length + ' fájl');
+    } catch (e) {
+      toast('Csoport napló hiba: ' + (e.message || e), true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '⇩ Csoport napló (ZIP)';
+    }
   }
 
   /* ---------------- allapot (adat) ---------------- */
@@ -618,7 +754,11 @@
       currentTab = btn.getAttribute('data-tab');
       document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('on', b === btn));
       for (const k in panes) $(panes[k]).hidden = (k !== currentTab);
-      if (currentTab === 'log') loadDays();
+      if (currentTab === 'log') {
+        if (!usersCache.length) loadUsers();
+        else fillGroupSelects();
+        loadDays();
+      }
       if (currentTab === 'monitor') loadMonitor();
       if (currentTab === 'status') loadStatus();
       if (currentTab === 'users') loadUsers();
@@ -635,17 +775,44 @@
     }
   }
 
+  function groupValues() {
+    const set = new Set();
+    usersCache.forEach((u) => { if (u.userGroup) set.add(u.userGroup); });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'hu'));
+  }
+
+  function fillGroupSelects() {
+    const vals = groupValues();
+    ['groupFilter', 'logGroup'].forEach((id) => {
+      const sel = $(id);
+      if (!sel) return;
+      const prev = sel.value;
+      sel.innerHTML = '<option value="__all__">minden csoport</option>' +
+        '<option value="__none__">(nincs csoport)</option>' +
+        vals.map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
+      if (prev && Array.from(sel.options).some((o) => o.value === prev)) sel.value = prev;
+    });
+    const dl = $('groupList');
+    if (dl) dl.innerHTML = vals.map((v) => `<option value="${esc(v)}"></option>`).join('');
+  }
+
   function renderUsers() {
     const q = ($('userSearch').value || '').trim().toLowerCase();
-    const list = usersCache.filter((u) =>
-      !q || (u.username || '').toLowerCase().includes(q) ||
-      (u.displayName || '').toLowerCase().includes(q));
+    const gf = $('groupFilter') ? $('groupFilter').value : '__all__';
+    const list = usersCache.filter((u) => {
+      if (gf === '__none__' && u.userGroup) return false;
+      if (gf && gf !== '__all__' && gf !== '__none__' && u.userGroup !== gf) return false;
+      return !q || (u.username || '').toLowerCase().includes(q) ||
+        (u.displayName || '').toLowerCase().includes(q) ||
+        (u.userGroup || '').toLowerCase().includes(q);
+    });
     const tb = $('usersTable').querySelector('tbody');
     tb.innerHTML = list.map((u) => {
       const created = (u.created || '').slice(0, 10);
       return `<tr>
         <td class="mono">${esc(u.username)}</td>
         <td>${esc(u.displayName || '—')}</td>
+        <td>${u.userGroup ? esc(u.userGroup) : '<span class="muted">—</span>'}</td>
         <td><span class="pill ${u.role === 'admin' ? 'admin' : 'user'}">${esc(u.role)}</span></td>
         <td><span class="pill ${u.enabled ? 'on' : 'off'}">${u.enabled ? 'aktív' : 'letiltva'}</span></td>
         <td class="mono">${u.vboxGroup ? esc(u.vboxGroup) : '<span class="muted">auto</span>'}</td>
@@ -661,9 +828,11 @@
     }).join('');
     $('usersEmpty').hidden = list.length > 0;
     $('usersTable').hidden = list.length === 0;
+    fillGroupSelects();
   }
 
   $('userSearch').addEventListener('input', renderUsers);
+  $('groupFilter').addEventListener('change', renderUsers);
   $('btnReloadUsers').addEventListener('click', loadUsers);
 
   /* ---------------- import / export ---------------- */
@@ -686,6 +855,7 @@
           pw: u.pw || '',
           created: u.created || '',
           note: u.note || '',
+          userGroup: u.userGroup || '',
           vboxGroup: u.vboxGroup || '',
           mustChangePassword: u.mustChangePassword === true
         });
@@ -735,6 +905,211 @@
       btn.disabled = false;
       $('importFile').value = '';
     }
+  });
+
+  /* ---------------- CSV (tomeges felvitel) ---------------- */
+  function csvStripBom(s) { return String(s).charCodeAt(0) === 0xFEFF ? String(s).slice(1) : String(s); }
+  function csvDeaccent(s) {
+    const t = String(s);
+    return t.normalize ? t.normalize('NFD').replace(/[\u0300-\u036f]/g, '') : t;
+  }
+  function csvNormHeader(s) { return csvDeaccent(s).toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  function csvDelimiter(text) {
+    const line = text.split(/\r?\n/)[0] || '';
+    const cnt = { ';': 0, ',': 0, '\t': 0 };
+    let q = false;
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (c === '"') { if (q && line[i + 1] === '"') i++; else q = !q; }
+      else if (!q && (c === ';' || c === ',' || c === '\t')) cnt[c]++;
+    }
+    if (cnt[';'] > 0 && cnt[';'] >= cnt[','] && cnt[';'] >= cnt['\t']) return ';';
+    return cnt['\t'] > cnt[','] ? '\t' : ',';
+  }
+  function csvParse(text) {
+    const src = csvStripBom(text).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const d = csvDelimiter(src);
+    const rows = [];
+    let row = [], field = '', q = false;
+    for (let i = 0; i < src.length; i++) {
+      const c = src[i];
+      if (q) {
+        if (c === '"') { if (src[i + 1] === '"') { field += '"'; i++; } else q = false; }
+        else field += c;
+      } else if (c === '"') {
+        q = true;
+      } else if (c === d) {
+        row.push(field); field = '';
+      } else if (c === '\n') {
+        row.push(field); rows.push(row); row = []; field = '';
+      } else {
+        field += c;
+      }
+    }
+    if (field.length || row.length) { row.push(field); rows.push(row); }
+    return rows.filter((r) => r.some((x) => String(x).trim() !== ''));
+  }
+  const CSV_FIELDS = {
+    display: ['teljesnev', 'nev', 'fullname', 'displayname', 'display', 'name'],
+    username: ['felhasznalonev', 'felhasznalo', 'username', 'user', 'login', 'azonosito'],
+    password: ['jelszo', 'password', 'pass', 'pw'],
+    group: ['csoport', 'group', 'usergroup'],
+    note: ['megjegyzes', 'note']
+  };
+  function csvRead(text) {
+    const rows = csvParse(text);
+    if (!rows.length) throw new Error('A CSV fájl üres.');
+    const head = rows[0].map(csvNormHeader);
+    const idx = {};
+    let matched = 0;
+    for (const k in CSV_FIELDS) {
+      idx[k] = -1;
+      for (let i = 0; i < head.length; i++) {
+        if (CSV_FIELDS[k].indexOf(head[i]) >= 0) { idx[k] = i; matched++; break; }
+      }
+    }
+    const hasHeader = matched >= 2 && idx.username >= 0;
+    if (!hasHeader) { idx.display = 0; idx.username = 1; idx.password = 2; idx.group = 3; idx.note = 4; }
+    const data = hasHeader ? rows.slice(1) : rows;
+    const entries = [], errors = [], seen = new Set();
+    data.forEach((r, i) => {
+      const line = i + (hasHeader ? 2 : 1);
+      const get = (k) => idx[k] >= 0 ? String(r[idx[k]] == null ? '' : r[idx[k]]).trim() : '';
+      const username = get('username').toLowerCase();
+      const password = get('password');
+      const displayName = get('display');
+      const group = get('group');
+      if (!username && !password && !displayName) return;
+      if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(username)) {
+        errors.push(line + '. sor: érvénytelen felhasználónév: „' + (username || '(üres)') + '”');
+        return;
+      }
+      if (seen.has(username)) { errors.push(line + '. sor: a(z) „' + username + '” többször szerepel a fájlban.'); return; }
+      if (password.length < 6) { errors.push(line + '. sor (' + username + '): a jelszó legalább 6 karakter legyen.'); return; }
+      seen.add(username);
+      entries.push({ username: username, displayName: displayName || username, password: password, userGroup: group, note: get('note') });
+    });
+    return { hasHeader: hasHeader, entries: entries, errors: errors };
+  }
+  function downloadCsvTemplate() {
+    const lines = [
+      'Teljes név;Felhasználónév;Jelszó;Csoport',
+      'Kovács Anna;kovacs.anna;Titok123;10.A',
+      'Nagy Péter;nagy.peter;Titok456;10.A',
+      'Szabó Réka;szabo.reka;Titok789;'
+    ];
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'aas-user-sablon.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  }
+
+  const csvDlg = $('csvDlg');
+  let csvParsed = null;
+
+  function showCsvPreview() {
+    const box = $('csvPreview');
+    const err = $('csvErr');
+    err.hidden = true;
+    if (!csvParsed) { box.textContent = 'Válassz fájlt az előnézethez.'; $('csvImport').disabled = true; return; }
+    const groups = new Map();
+    csvParsed.entries.forEach((e) => {
+      const g = e.userGroup || ($('csvGroup').value || '').trim();
+      groups.set(g || '(nincs csoport)', (groups.get(g || '(nincs csoport)') || 0) + 1);
+    });
+    let html = '<b>' + csvParsed.entries.length + '</b> importálható felhasználó';
+    if (groups.size) {
+      html += ' — ' + Array.from(groups.entries())
+        .map(([g, n]) => esc(g) + ': ' + n + ' fő').join(', ');
+    }
+    if (csvParsed.errors.length) {
+      html += '<br><span style="color:#e06666">' + csvParsed.errors.length + ' hibás sor (kihagyva):</span><br>' +
+        csvParsed.errors.slice(0, 6).map((e) => '• ' + esc(e)).join('<br>') +
+        (csvParsed.errors.length > 6 ? '<br>…' : '');
+    }
+    box.innerHTML = html;
+    $('csvImport').disabled = csvParsed.entries.length === 0;
+  }
+
+  function openCsvDlg() {
+    csvParsed = null;
+    $('csvInput').value = '';
+    $('csvGroup').value = '';
+    $('csvErr').hidden = true;
+    showCsvPreview();
+    if (typeof csvDlg.showModal === 'function') csvDlg.showModal();
+    else csvDlg.setAttribute('open', '');
+  }
+  function closeCsvDlg() {
+    if (typeof csvDlg.close === 'function') csvDlg.close();
+    else csvDlg.removeAttribute('open');
+    csvParsed = null;
+  }
+
+  $('btnTemplateUsers').addEventListener('click', downloadCsvTemplate);
+  $('btnCsvTemplate2').addEventListener('click', downloadCsvTemplate);
+  $('btnCsvUsers').addEventListener('click', openCsvDlg);
+  $('csvCancel').addEventListener('click', closeCsvDlg);
+  $('csvGroup').addEventListener('input', showCsvPreview);
+  $('csvInput').addEventListener('change', async () => {
+    const file = $('csvInput').files[0];
+    if (!file) { csvParsed = null; showCsvPreview(); return; }
+    $('csvErr').hidden = true;
+    try {
+      csvParsed = csvRead(await file.text());
+      showCsvPreview();
+    } catch (e) {
+      csvParsed = null;
+      $('csvErr').textContent = e.message || 'CSV hiba.';
+      $('csvErr').hidden = false;
+      showCsvPreview();
+    }
+  });
+
+  $('csvImport').addEventListener('click', async () => {
+    if (!csvParsed || !csvParsed.entries.length) return;
+    const fallbackGroup = ($('csvGroup').value || '').trim();
+    const entries = csvParsed.entries.map((e) => Object.assign({}, e, {
+      userGroup: e.userGroup || fallbackGroup
+    }));
+    if (!confirm(entries.length + ' felhasználó importálása.\n' +
+      'A meglévő azonos nevűek felülíródnak (a csoportjuk is).\n' +
+      'Új felhasználóknál az első belépéskor kötelező a jelszóváltás.\n\n' +
+      'A CSV jelszavakat tartalmaz — import után töröld a fájlt!\n\nFolytatod?')) return;
+    const existing = new Set(usersCache.map((u) => String(u.username).toLowerCase()));
+    const btn = $('csvImport');
+    btn.disabled = true;
+    const failed = [];
+    let done = 0;
+    for (const e of entries) {
+      btn.textContent = 'Importálás… ' + done + '/' + entries.length;
+      try {
+        const isNew = !existing.has(e.username);
+        await saveUser({
+          username: e.username,
+          displayName: e.displayName || e.username,
+          role: 'user',
+          enabled: true,
+          password: e.password,
+          note: e.note || '',
+          userGroup: e.userGroup || '',
+          mustChangePassword: isNew ? true : undefined
+        });
+        done++;
+      } catch (err) {
+        failed.push(e.username + ': ' + (err.message || err));
+      }
+    }
+    btn.textContent = 'Importálás';
+    btn.disabled = false;
+    closeCsvDlg();
+    await loadUsers();
+    toast('CSV import: ' + done + ' mentve' + (failed.length ? ', ' + failed.length + ' hiba' : ''));
+    if (failed.length) alert('Sikertelen sorok:\n' + failed.join('\n'));
   });
 
   $('usersTable').addEventListener('click', async (ev) => {
@@ -803,6 +1178,7 @@
     $('uDisplay').value = u.displayName || '';
     $('uRole').value = u.role === 'admin' ? 'admin' : 'user';
     $('uEnabled').value = (u.enabled === false) ? 'false' : 'true';
+    $('uUserGroup').value = u.userGroup || '';
     $('uGroup').value = u.vboxGroup || '';
     // uj felhasznalonal alapbol kenyszeritett jelszo-valtas (elso belepes)
     $('uForce').value = ((editingName ? (u.mustChangePassword === true) : true)) ? 'true' : 'false';
@@ -845,6 +1221,7 @@
     const displayName = ($('uDisplay').value || '').trim();
     const role = $('uRole').value;
     const enabled = $('uEnabled').value === 'true';
+    const userGroup = ($('uUserGroup').value || '').trim();
     const vboxGroup = ($('uGroup').value || '').trim();
     const mustChangePassword = $('uForce').value === 'true';
     const password = $('uPw').value;
@@ -861,7 +1238,7 @@
     const btn = $('userSave');
     btn.disabled = true; btn.textContent = 'Mentés…';
     try {
-      await saveUser({ username, displayName, role, enabled, password, note, vboxGroup, mustChangePassword });
+      await saveUser({ username, displayName, role, enabled, password, note, userGroup, vboxGroup, mustChangePassword });
       toast('Mentve: ' + username);
       closeUserDlg();
       loadUsers();
@@ -1061,6 +1438,7 @@
   $('logScope').addEventListener('change', loadDays);
   $('logFilter').addEventListener('input', () => renderLog(lastLogEvents));
   $('btnReloadLog').addEventListener('click', loadLog);
+  $('btnGroupLog').addEventListener('click', downloadGroupLogs);
 
   /* ---------------- allapot (UI) ---------------- */
   const PRESENCE_STATE = {
