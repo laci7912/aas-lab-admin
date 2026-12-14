@@ -1,9 +1,9 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="hu">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Admin â€” AAS Lab Panel</title>
+<title>Admin — AAS Lab Panel</title>
 <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
@@ -16,8 +16,8 @@
   <div class="who" id="who" hidden>
     <span class="dot ok"></span>
     <span id="whoName"></span>
-    <button class="btn small" id="btnSettings" title="Kapcsolat beĂˇllĂ­tĂˇsai">kapcsolat</button>
-    <button class="btn small" id="btnLogout">KilĂ©pĂ©s</button>
+    <button class="btn small" id="btnSettings" title="Kapcsolat beállításai">kapcsolat</button>
+    <button class="btn small" id="btnLogout">Kilépés</button>
   </div>
 </header>
 
@@ -27,14 +27,14 @@
 
     <!-- 1. kapcsolat a privat adat-repohoz -->
     <form class="card loginCard" id="connectForm" novalidate>
-      <h1>KapcsolĂłdĂˇs</h1>
-      <p class="lead">Ez az oldal a GitHubon lĂ©vĹ‘ <b>privĂˇt adat-repĂłt</b> kezeli
-        egy sajĂˇt hozzĂˇfĂ©rĂ©si tokennel.</p>
+      <h1>Kapcsolódás</h1>
+      <p class="lead">Ez az oldal a GitHubon lévő <b>privát adat-repót</b> kezeli
+        egy saját hozzáférési tokennel.</p>
 
       <label for="ghToken">GitHub token <span class="muted">(fine-grained PAT, Contents: Read and write)</span></label>
       <div class="pwfield">
-        <input id="ghToken" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_â€¦">
-        <button class="eye" type="button" id="btnTokenEye" title="Mutat / elrejt" aria-label="Token mutatĂˇsa">
+        <input id="ghToken" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+        <button class="eye" type="button" id="btnTokenEye" title="Mutat / elrejt" aria-label="Token mutatása">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
             <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2"/>
             <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/>
@@ -45,11 +45,11 @@
       <div class="row3">
         <div>
           <label for="ghOwner">Tulajdonos</label>
-          <input id="ghOwner" type="text" spellcheck="false" placeholder="felhasznĂˇlĂłnĂ©v">
+          <input id="ghOwner" type="text" spellcheck="false" placeholder="felhasználónév">
         </div>
         <div>
-          <label for="ghRepo">Adat-repĂł</label>
-          <input id="ghRepo" type="text" spellcheck="false" placeholder="repĂł neve">
+          <label for="ghRepo">Adat-repó</label>
+          <input id="ghRepo" type="text" spellcheck="false" placeholder="repó neve">
         </div>
         <div>
           <label for="ghBranch">Branch</label>
@@ -57,53 +57,53 @@
         </div>
       </div>
 
-      <label class="check"><input id="ghRemember" type="checkbox"> Megjegyzem ezen a gĂ©pen (localStorage)</label>
+      <label class="check"><input id="ghRemember" type="checkbox"> Megjegyzem ezen a gépen (localStorage)</label>
 
       <div class="err" id="connectErr" hidden></div>
-      <button class="btn primary wide" id="connectBtn" type="submit">KapcsolĂłdĂˇs</button>
+      <button class="btn primary wide" id="connectBtn" type="submit">Kapcsolódás</button>
 
       <div class="hint">
-        A token csak a bĂ¶ngĂ©szĹ‘ben marad, Ă©s kizĂˇrĂłlag a <code>api.github.com</code>
-        felĂ© megy. BezĂˇrĂˇskor tĂ¶rlĹ‘dik, ha nincs bejelĂ¶lve a megjegyzĂ©s.
-        A repĂłban <b>soha</b> ne legyen token, jelszĂł vagy naplĂł.
+        A token csak a böngészőben marad, és kizárólag a <code>api.github.com</code>
+        felé megy. Bezáráskor törlődik, ha nincs bejelölve a megjegyzés.
+        A repóban <b>soha</b> ne legyen token, jelszó vagy napló.
       </div>
     </form>
 
     <!-- 2. admin belepes -->
     <form class="card loginCard" id="loginForm" novalidate hidden>
-      <h1>Admin belĂ©pĂ©s</h1>
+      <h1>Admin belépés</h1>
       <p class="lead" id="loginRepo"></p>
 
-      <label for="au">Admin felhasznĂˇlĂłnĂ©v</label>
+      <label for="au">Admin felhasználónév</label>
       <input id="au" type="text" autocomplete="username" spellcheck="false" autofocus>
 
-      <label for="ap">JelszĂł</label>
+      <label for="ap">Jelszó</label>
       <input id="ap" type="password" autocomplete="current-password">
 
       <div class="err" id="loginErr" hidden></div>
-      <button class="btn primary wide" id="loginBtn" type="submit">BelĂ©pĂ©s</button>
+      <button class="btn primary wide" id="loginBtn" type="submit">Belépés</button>
 
-      <div class="hint">A jelszĂłt a privĂˇt repĂł <code>admin/admin.json</code> fĂˇjlja
-        tĂˇrolja (PBKDF2 hash). Elfelejtett jelszĂł: ĂˇllĂ­ts be Ăşjat a repĂłban.</div>
-      <button class="btn wide ghost" id="btnBackConnect" type="button">mĂˇsik repĂł / token</button>
+      <div class="hint">A jelszót a privát repó <code>admin/admin.json</code> fájlja
+        tárolja (PBKDF2 hash). Elfelejtett jelszó: állíts be újat a repóban.</div>
+      <button class="btn wide ghost" id="btnBackConnect" type="button">másik repó / token</button>
     </form>
 
     <!-- 3. elso beallitas: meg nincs admin.json -->
     <form class="card loginCard" id="setupForm" novalidate hidden>
-      <h1>ElsĹ‘ beĂˇllĂ­tĂˇs</h1>
-      <p class="lead">A repĂłban mĂ©g nincs <code>admin/admin.json</code>.
-        Hozd lĂ©tre az elsĹ‘ admin fiĂłkot.</p>
+      <h1>Első beállítás</h1>
+      <p class="lead">A repóban még nincs <code>admin/admin.json</code>.
+        Hozd létre az első admin fiókot.</p>
 
-      <label for="setupName">Admin felhasznĂˇlĂłnĂ©v</label>
+      <label for="setupName">Admin felhasználónév</label>
       <input id="setupName" type="text" spellcheck="false" autocomplete="off" placeholder="tanar">
 
-      <label for="setupDisplay">MegjelenĹ‘ nĂ©v</label>
-      <input id="setupDisplay" type="text" autocomplete="off" placeholder="TanĂˇr">
+      <label for="setupDisplay">Megjelenő név</label>
+      <input id="setupDisplay" type="text" autocomplete="off" placeholder="Tanár">
 
-      <label for="setupPw">JelszĂł</label>
+      <label for="setupPw">Jelszó</label>
       <div class="pwfield">
         <input id="setupPw" type="password" autocomplete="new-password" spellcheck="false">
-        <button class="eye" type="button" id="btnSetupEye" title="Mutat / elrejt" aria-label="JelszĂł mutatĂˇsa">
+        <button class="eye" type="button" id="btnSetupEye" title="Mutat / elrejt" aria-label="Jelszó mutatása">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
             <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2"/>
             <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/>
@@ -111,10 +111,10 @@
         </button>
       </div>
 
-      <label for="setupPw2">JelszĂł megismĂ©tlĂ©se</label>
+      <label for="setupPw2">Jelszó megismétlése</label>
       <div class="pwfield">
         <input id="setupPw2" type="password" autocomplete="new-password" spellcheck="false">
-        <button class="eye" type="button" id="btnSetup2Eye" title="Mutat / elrejt" aria-label="JelszĂł mutatĂˇsa">
+        <button class="eye" type="button" id="btnSetup2Eye" title="Mutat / elrejt" aria-label="Jelszó mutatása">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
             <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2"/>
             <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/>
@@ -123,43 +123,43 @@
       </div>
 
       <div class="err" id="setupErr" hidden></div>
-      <button class="btn primary wide" id="setupBtn" type="submit">Admin lĂ©trehozĂˇsa</button>
-      <button class="btn wide ghost" id="btnBackConnect2" type="button">mĂˇsik repĂł / token</button>
+      <button class="btn primary wide" id="setupBtn" type="submit">Admin létrehozása</button>
+      <button class="btn wide ghost" id="btnBackConnect2" type="button">másik repó / token</button>
     </form>
   </section>
 
   <!-- ===================== admin ===================== -->
   <section id="appView" hidden>
     <nav class="tabs">
-      <button class="tab on" data-tab="users">FelhasznĂˇlĂłk</button>
-      <button class="tab" data-tab="log">NaplĂł</button>
-      <button class="tab" data-tab="monitor">FigyelĹ‘</button>
-      <button class="tab" data-tab="status">Ăllapot</button>
+      <button class="tab on" data-tab="users">Felhasználók</button>
+      <button class="tab" data-tab="log">Napló</button>
+      <button class="tab" data-tab="monitor">Figyelő</button>
+      <button class="tab" data-tab="status">Állapot</button>
     </nav>
 
     <!-- --- felhasznalok --- -->
     <div class="tabpane" id="paneUsers">
       <div class="toolbar">
-        <input id="userSearch" type="search" placeholder="KeresĂ©s nĂ©v szerintâ€¦">
-        <select id="groupFilter" title="SzĹ±rĂ©s user-csoportra"><option value="__all__">minden csoport</option></select>
+        <input id="userSearch" type="search" placeholder="Keresés név szerint…">
+        <select id="groupFilter" title="Szűrés user-csoportra"><option value="__all__">minden csoport</option></select>
         <div class="spacer"></div>
-        <button class="btn primary" id="btnNewUser">+ Ăšj felhasznĂˇlĂł</button>
-        <button class="btn" id="btnTemplateUsers" title="CSV sablon letĂ¶ltĂ©se (teljes nĂ©v, felhasznĂˇlĂłnĂ©v, jelszĂł, csoport)">â¤“ CSV sablon</button>
-        <button class="btn" id="btnCsvUsers" title="TĂ¶meges felhasznĂˇlĂł-felvitel CSV-bĹ‘l">â‡Ş CSV import</button>
-        <button class="btn" id="btnExportUsers" title="FelhasznĂˇlĂłk exportja (JSON, jelszĂł-hash-sel)">â†“ Export</button>
-        <button class="btn" id="btnImportUsers" title="FelhasznĂˇlĂłk importja (JSON)">â†‘ Import</button>
+        <button class="btn primary" id="btnNewUser">+ Új felhasználó</button>
+        <button class="btn" id="btnTemplateUsers" title="CSV sablon letöltése (teljes név, felhasználónév, jelszó, csoport)">⤓ CSV sablon</button>
+        <button class="btn" id="btnCsvUsers" title="Tömeges felhasználó-felvitel CSV-ből">⇪ CSV import</button>
+        <button class="btn" id="btnExportUsers" title="Felhasználók exportja (JSON, jelszó-hash-sel)">↓ Export</button>
+        <button class="btn" id="btnImportUsers" title="Felhasználók importja (JSON)">↑ Import</button>
         <input type="file" id="importFile" accept="application/json,.json" hidden>
         <input type="file" id="csvFile" accept="text/csv,.csv,text/plain" hidden>
-        <button class="btn" id="btnReloadUsers">â†»</button>
+        <button class="btn" id="btnReloadUsers">↻</button>
       </div>
       <table class="grid" id="usersTable">
         <thead><tr>
-          <th>FelhasznĂˇlĂłnĂ©v</th><th>NĂ©v</th><th>Csoport</th><th>Szerep</th><th>Ăllapot</th>
-          <th>VBox csoport</th><th>JelszĂł</th><th>LĂ©trehozva</th><th class="right">MĹ±veletek</th>
+          <th>Felhasználónév</th><th>Név</th><th>Csoport</th><th>Szerep</th><th>Állapot</th>
+          <th>VBox csoport</th><th>Jelszó</th><th>Létrehozva</th><th class="right">Műveletek</th>
         </tr></thead>
         <tbody></tbody>
       </table>
-      <div class="empty" id="usersEmpty" hidden>Nincs felhasznĂˇlĂł.</div>
+      <div class="empty" id="usersEmpty" hidden>Nincs felhasználó.</div>
     </div>
 
     <!-- --- naplo --- -->
@@ -167,50 +167,50 @@
       <div class="toolbar">
         <label class="inline">Nap:</label>
         <select id="logDate"></select>
-        <label class="inline">TĂ­pus:</label>
+        <label class="inline">Típus:</label>
         <select id="logScope">
-          <option value="all">mindkettĹ‘</option>
-          <option value="auth">belĂ©pĂ©sek</option>
-          <option value="vm">VM esemĂ©nyek</option>
+          <option value="all">mindkettő</option>
+          <option value="auth">belépések</option>
+          <option value="vm">VM események</option>
         </select>
-        <input id="logFilter" type="search" placeholder="SzĹ±rĂ©s (user, mĹ±velet, rĂ©szlet)â€¦">
-        <select id="logGroup" title="NaplĂł szĹ±rĂ©se user-csoportra"><option value="__all__">minden csoport</option></select>
+        <input id="logFilter" type="search" placeholder="Szűrés (user, művelet, részlet)…">
+        <select id="logGroup" title="Napló szűrése user-csoportra"><option value="__all__">minden csoport</option></select>
         <div class="spacer"></div>
         <span class="muted" id="logMeta"></span>
-        <button class="btn" id="btnGroupLog" title="A kivĂˇlasztott csoport naplĂłi ZIP-ben, felhasznĂˇlĂłnkĂ©nt kĂĽlĂ¶n fĂˇjlban">â‡© Csoport naplĂł (ZIP)</button>
-        <button class="btn" id="btnReloadLog">â†»</button>
+        <button class="btn" id="btnGroupLog" title="A kiválasztott csoport naplói ZIP-ben, felhasználónként külön fájlban">⇩ Csoport napló (ZIP)</button>
+        <button class="btn" id="btnReloadLog">↻</button>
       </div>
-      <div class="logHint muted">Kattints a felhasznĂˇlĂł nevĂ©re a naplĂłi kinyitĂˇsĂˇhoz.</div>
+      <div class="logHint muted">Kattints a felhasználó nevére a naplói kinyitásához.</div>
       <div class="logGroups" id="logGroups"></div>
-      <div class="empty" id="logEmpty" hidden>Ezen a napon nincs esemĂ©ny.</div>
+      <div class="empty" id="logEmpty" hidden>Ezen a napon nincs esemény.</div>
     </div>
 
     <!-- --- figyelo (userenkenti labor a host heartbeatjebol) --- -->
     <div class="tabpane" id="paneMonitor" hidden>
       <div class="toolbar">
-        <span class="muted" id="monitorMeta">FelhasznĂˇlĂłnkĂ©nti laborĂˇllapot a host heartbeatjĂ©bĹ‘l â€” kattints a userre, majd egy VM-re az elĹ‘zmĂ©nyeihez.</span>
+        <span class="muted" id="monitorMeta">Felhasználónkénti laborállapot a host heartbeatjéből — kattints a userre, majd egy VM-re az előzményeihez.</span>
         <div class="spacer"></div>
-        <button class="btn" id="btnReloadMonitor">â†»</button>
+        <button class="btn" id="btnReloadMonitor">↻</button>
       </div>
       <div class="monitorWrap">
         <div class="monList" id="monitorUsers"></div>
         <div class="monDetail" id="monitorDetail">
-          <div class="empty" id="monitorHint">VĂˇlassz felhasznĂˇlĂłt a bal oldalon.</div>
+          <div class="empty" id="monitorHint">Válassz felhasználót a bal oldalon.</div>
           <div id="monitorBody" hidden>
             <div class="monHead" id="monHead"></div>
-            <h3 class="sect">TopolĂłgia</h3>
+            <h3 class="sect">Topológia</h3>
             <div class="topoBox" id="monTopo"></div>
-            <h3 class="sect">VirtuĂˇlis gĂ©pek</h3>
+            <h3 class="sect">Virtuális gépek</h3>
             <table class="grid" id="monDevTable">
               <thead><tr>
                 <th>VM</th><th>Sablon</th><th>Szerep</th><th>Szegmens</th>
-                <th>RDP</th><th>Ăllapot</th><th>UtolsĂł mĹ±velet</th>
+                <th>RDP</th><th>Állapot</th><th>Utolsó művelet</th>
               </tr></thead>
               <tbody></tbody>
             </table>
-            <div class="empty" id="monDevEmpty" hidden>Ebben a laborban nincs eszkĂ¶z.</div>
+            <div class="empty" id="monDevEmpty" hidden>Ebben a laborban nincs eszköz.</div>
             <div id="monVmLogWrap" hidden>
-              <h3 class="sect" id="monVmLogTitle">VM elĹ‘zmĂ©nyek</h3>
+              <h3 class="sect" id="monVmLogTitle">VM előzmények</h3>
               <div class="vmCfg" id="monVmCfg" hidden></div>
               <div class="monVmLog" id="monVmLog"></div>
             </div>
@@ -222,24 +222,24 @@
     <!-- --- allapot --- -->
     <div class="tabpane" id="paneStatus" hidden>
       <div class="toolbar">
-        <span class="muted">Ki van / volt bejelentkezve (a belĂ©pĂ©si naplĂłbĂłl), Ă©s a panel-gĂ©pek Ă©letjele.</span>
+        <span class="muted">Ki van / volt bejelentkezve (a belépési naplóból), és a panel-gépek életjele.</span>
         <div class="spacer"></div>
-        <button class="btn" id="btnReloadStatus">â†»</button>
+        <button class="btn" id="btnReloadStatus">↻</button>
       </div>
 
-      <h3 class="sect">FelhasznĂˇlĂłk â€” belĂ©pĂ©sek</h3>
+      <h3 class="sect">Felhasználók — belépések</h3>
       <table class="grid" id="presenceTable">
         <thead><tr>
-          <th>FelhasznĂˇlĂł</th><th>Ăllapot</th><th>GĂ©p</th>
-          <th>UtolsĂł esemĂ©ny</th><th>Mikor</th>
+          <th>Felhasználó</th><th>Állapot</th><th>Gép</th>
+          <th>Utolsó esemény</th><th>Mikor</th>
         </tr></thead>
         <tbody></tbody>
       </table>
-      <div class="empty" id="presenceEmpty" hidden>MĂ©g nincs belĂ©pĂ©s a naplĂłban.</div>
+      <div class="empty" id="presenceEmpty" hidden>Még nincs belépés a naplóban.</div>
 
-      <h3 class="sect">Panel-gĂ©pek â€” Ă©letjel</h3>
+      <h3 class="sect">Panel-gépek — életjel</h3>
       <div class="statusGrid" id="statusCards"></div>
-      <div class="empty" id="statusEmpty" hidden>MĂ©g nincs heartbeat.</div>
+      <div class="empty" id="statusEmpty" hidden>Még nincs heartbeat.</div>
     </div>
   </section>
 </main>
@@ -247,27 +247,27 @@
 <!-- ===================== CSV import dialog ===================== -->
 <dialog id="csvDlg">
   <form method="dialog" id="csvForm">
-    <h2>FelhasznĂˇlĂłk importja CSV-bĹ‘l</h2>
+    <h2>Felhasználók importja CSV-ből</h2>
     <p class="hint" style="margin-top:0">
-      A sablon oszlopai: <b>Teljes nĂ©v; FelhasznĂˇlĂłnĂ©v; JelszĂł; Csoport</b>.
-      A csoport oszlop elhagyhatĂł, ilyenkor a lenti csoportot kapjĂˇk.
-      PontosvesszĹ‘s Ă©s vesszĹ‘s CSV is jĂł.
+      A sablon oszlopai: <b>Teljes név; Felhasználónév; Jelszó; Csoport</b>.
+      A csoport oszlop elhagyható, ilyenkor a lenti csoportot kapják.
+      Pontosvesszős és vesszős CSV is jó.
     </p>
 
-    <button class="btn wide ghost" type="button" id="btnCsvTemplate2">â¤“ CSV sablon letĂ¶ltĂ©se</button>
+    <button class="btn wide ghost" type="button" id="btnCsvTemplate2">⤓ CSV sablon letöltése</button>
 
-    <label>CSV fĂˇjl</label>
+    <label>CSV fájl</label>
     <input id="csvInput" type="file" accept="text/csv,.csv,text/plain">
 
-    <label>Csoport, ha a CSV-ben nincs <span class="muted">(opcionĂˇlis)</span></label>
+    <label>Csoport, ha a CSV-ben nincs <span class="muted">(opcionális)</span></label>
     <input id="csvGroup" type="text" list="groupList" spellcheck="false" maxlength="64" placeholder="pl. 10.A">
 
-    <div class="hint" id="csvPreview">VĂˇlassz fĂˇjlt a elĹ‘nĂ©zethez.</div>
+    <div class="hint" id="csvPreview">Válassz fájlt a előnézethez.</div>
     <div class="err" id="csvErr" hidden></div>
 
     <div class="dlgBtns">
-      <button class="btn" type="button" id="csvCancel">MĂ©gse</button>
-      <button class="btn primary" type="button" id="csvImport" disabled>ImportĂˇlĂˇs</button>
+      <button class="btn" type="button" id="csvCancel">Mégse</button>
+      <button class="btn primary" type="button" id="csvImport" disabled>Importálás</button>
     </div>
   </form>
 </dialog>
@@ -275,12 +275,12 @@
 <!-- ===================== user dialog ===================== -->
 <dialog id="userDlg">
   <form method="dialog" id="userForm">
-    <h2 id="userDlgTitle">Ăšj felhasznĂˇlĂł</h2>
+    <h2 id="userDlgTitle">Új felhasználó</h2>
 
-    <label>FelhasznĂˇlĂłnĂ©v</label>
+    <label>Felhasználónév</label>
     <input id="uName" type="text" spellcheck="false" autocomplete="off">
 
-    <label>MegjelenĹ‘ nĂ©v</label>
+    <label>Megjelenő név</label>
     <input id="uDisplay" type="text" autocomplete="off">
 
     <div class="row2">
@@ -289,36 +289,36 @@
         <select id="uRole"><option value="user">user</option><option value="admin">admin</option></select>
       </div>
       <div>
-        <label>Ăllapot</label>
-        <select id="uEnabled"><option value="true">aktĂ­v</option><option value="false">letiltva</option></select>
+        <label>Állapot</label>
+        <select id="uEnabled"><option value="true">aktív</option><option value="false">letiltva</option></select>
       </div>
     </div>
 
     <div class="row2">
       <div>
         <label>Csoport <span class="muted">(user-csoport)</span></label>
-        <input id="uUserGroup" type="text" list="groupList" spellcheck="false" maxlength="64" placeholder="pl. 10.A (ĂĽres = nincs)">
+        <input id="uUserGroup" type="text" list="groupList" spellcheck="false" maxlength="64" placeholder="pl. 10.A (üres = nincs)">
         <datalist id="groupList"></datalist>
       </div>
       <div>
         <label>VirtualBox csoport</label>
-        <input id="uGroup" type="text" spellcheck="false" placeholder="/KOV-05BDC (ĂĽres = automatikus)">
+        <input id="uGroup" type="text" spellcheck="false" placeholder="/KOV-05BDC (üres = automatikus)">
       </div>
     </div>
     <div class="row2">
       <div>
-        <label>JelszĂł kĂ©nyszer</label>
-        <select id="uForce"><option value="false">nincs</option><option value="true">kĂ¶telezĹ‘ vĂˇltĂˇs</option></select>
+        <label>Jelszó kényszer</label>
+        <select id="uForce"><option value="false">nincs</option><option value="true">kötelező váltás</option></select>
       </div>
       <div></div>
     </div>
-    <div class="hint" style="margin-top:6px">A <b>VirtualBox csoportot</b> a labor elsĹ‘ eszkĂ¶zĂ©nek lĂ©trehozĂˇsakor veszi Ăˇt a rendszer. Ăśresen hagyva a szokĂˇsos <code>/&lt;labId&gt;</code> jĂ¶n lĂ©tre. A <b>user-csoport</b> csak az admin szĹ±rĂ©shez Ă©s a csoportos naplĂłletĂ¶ltĂ©shez kell.</div>
+    <div class="hint" style="margin-top:6px">A <b>VirtualBox csoportot</b> a labor első eszközének létrehozásakor veszi át a rendszer. Üresen hagyva a szokásos <code>/&lt;labId&gt;</code> jön létre. A <b>user-csoport</b> csak az admin szűréshez és a csoportos naplóletöltéshez kell.</div>
 
-    <label>JelszĂł <span class="muted" id="pwHint">(Ăşj felhasznĂˇlĂłnĂˇl kĂ¶telezĹ‘)</span></label>
+    <label>Jelszó <span class="muted" id="pwHint">(új felhasználónál kötelező)</span></label>
     <div class="pwrow">
       <div class="pwfield">
-        <input id="uPw" type="password" autocomplete="new-password" spellcheck="false" placeholder="hagyd ĂĽresen = marad">
-        <button class="eye" type="button" id="btnPwEye" title="Mutat / elrejt" aria-label="JelszĂł mutatĂˇsa">
+        <input id="uPw" type="password" autocomplete="new-password" spellcheck="false" placeholder="hagyd üresen = marad">
+        <button class="eye" type="button" id="btnPwEye" title="Mutat / elrejt" aria-label="Jelszó mutatása">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
             <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2"/>
             <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/>
@@ -328,10 +328,10 @@
       <button class="btn" type="button" id="btnGenPw">javasol</button>
     </div>
 
-    <label>JelszĂł megismĂ©tlĂ©se</label>
+    <label>Jelszó megismétlése</label>
     <div class="pwfield">
-      <input id="uPw2" type="password" autocomplete="new-password" spellcheck="false" placeholder="Ă­rd be Ăşjra">
-      <button class="eye" type="button" id="btnPw2Eye" title="Mutat / elrejt" aria-label="JelszĂł mutatĂˇsa">
+      <input id="uPw2" type="password" autocomplete="new-password" spellcheck="false" placeholder="írd be újra">
+      <button class="eye" type="button" id="btnPw2Eye" title="Mutat / elrejt" aria-label="Jelszó mutatása">
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
           <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2"/>
           <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/>
@@ -339,14 +339,14 @@
       </button>
     </div>
 
-    <label>MegjegyzĂ©s</label>
+    <label>Megjegyzés</label>
     <input id="uNote" type="text" autocomplete="off">
 
     <div class="err" id="userErr" hidden></div>
 
     <div class="dlgBtns">
-      <button class="btn" type="button" id="userCancel">MĂ©gse</button>
-      <button class="btn primary" type="button" id="userSave">MentĂ©s</button>
+      <button class="btn" type="button" id="userCancel">Mégse</button>
+      <button class="btn primary" type="button" id="userSave">Mentés</button>
     </div>
   </form>
 </dialog>
