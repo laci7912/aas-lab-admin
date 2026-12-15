@@ -264,9 +264,13 @@
       </table>
       <div class="empty" id="labsEmpty" hidden>Még nincs labor.</div>
 
-      <h3 class="sect">Panel-gépek — életjel</h3>
+      <h3 class="sect">Panel-gépek - életjel</h3>
+      <div class="muted" style="font-size:11px;margin:-4px 0 6px">
+        Csak azok a panelek látszanak itt, amelyeken van <b>bejelentkezett felhasználó</b>.
+        Ha valaki kilép, a gép életjele eltűnik (a naplók megmaradnak).
+      </div>
       <div class="statusGrid" id="statusCards"></div>
-      <div class="empty" id="statusEmpty" hidden>Még nincs heartbeat.</div>
+      <div class="empty" id="statusEmpty" hidden>Nincs bejelentkezett felhasználót futtató panel.</div>
     </div>
   </section>
 </main>
@@ -386,6 +390,6 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="app.js?v=16"></script>
+<script src="app.js?v=17"></script>
 </body>
 </html>
