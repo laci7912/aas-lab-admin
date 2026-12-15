@@ -44,6 +44,8 @@ systems/aas-lab/
   hub); bármelyik eszközre kattintva látszik a konfigurációja (szerep, RDP,
   állapot, csatlakozás) és **csak az adott VM** előzménynaplója (utolsó 7 nap);
 - napi napló mentése JSON-be userenként, illetve napi napló törlése userenként;
+- **Összes napló törlése** a Napló, a Figyelő és az Állapot fülön is (két
+  megerősítés, be kell írni: `TORLES`); a Felhasználók fülön nincs ilyen gomb;
 - jelenlét (ki van/volt bejelentkezve) és panel-gépek életjele.
 
 ## Első beállítás

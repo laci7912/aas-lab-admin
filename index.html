@@ -178,6 +178,8 @@
         <div class="spacer"></div>
         <span class="muted" id="logMeta"></span>
         <button class="btn" id="btnGroupLog" title="A kiválasztott csoport naplói ZIP-ben, felhasználónként külön fájlban">⇩ Csoport napló (ZIP)</button>
+        <button class="btn danger" id="btnDeleteDay" title="A kiválasztott nap összes naplója (a kiválasztott típus szerint)">Nap törlése</button>
+        <button class="btn danger" id="btnDeleteAll" title="Minden napló törlése, minden napról">Összes napló törlése</button>
         <button class="btn" id="btnReloadLog">↻</button>
       </div>
       <div class="logHint muted">Kattints a felhasználó nevére a naplói kinyitásához.</div>
@@ -190,6 +192,7 @@
       <div class="toolbar">
         <span class="muted" id="monitorMeta">Felhasználónkénti laborállapot a host heartbeatjéből — kattints a userre, majd egy VM-re az előzményeihez.</span>
         <div class="spacer"></div>
+        <button class="btn danger" id="btnDeleteAllMon" title="Minden napló törlése, minden napról (belépések és VM események)">Összes napló törlése</button>
         <button class="btn" id="btnReloadMonitor">↻</button>
       </div>
       <div class="monitorWrap">
@@ -222,8 +225,10 @@
     <!-- --- allapot --- -->
     <div class="tabpane" id="paneStatus" hidden>
       <div class="toolbar">
-        <span class="muted">Ki van / volt bejelentkezve (a belépési naplóból), és a panel-gépek életjele.</span>
+        <span class="muted">Ki van bejelentkezve (a belépési naplóból), és a panel-gépek életjele.</span>
         <div class="spacer"></div>
+        <span class="muted">Aktuális idő: <b class="mono" id="liveClock">—</b></span>
+        <button class="btn danger" id="btnDeleteAllStatus" title="Minden napló törlése, minden napról (belépések és VM események)">Összes napló törlése</button>
         <button class="btn" id="btnReloadStatus">↻</button>
       </div>
 
@@ -231,11 +236,11 @@
       <table class="grid" id="presenceTable">
         <thead><tr>
           <th>Felhasználó</th><th>Állapot</th><th>Gép</th>
-          <th>Utolsó esemény</th><th>Mikor</th><th>Művelet</th>
+          <th>Utolsó esemény</th><th>Mikor</th><th>Utolsó belépés</th><th>Művelet</th>
         </tr></thead>
         <tbody></tbody>
       </table>
-      <div class="empty" id="presenceEmpty" hidden>Még nincs belépés a naplóban.</div>
+      <div class="empty" id="presenceEmpty" hidden>Jelenleg nincs bejelentkezett felhasználó.</div>
 
       <h3 class="sect">Panel-gépek — életjel</h3>
       <div class="statusGrid" id="statusCards"></div>
@@ -359,6 +364,6 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="app.js?v=12"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>

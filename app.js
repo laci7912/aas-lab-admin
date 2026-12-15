@@ -283,6 +283,35 @@
     events.sort((a, b) => String(a.ts || '').localeCompare(String(b.ts || '')));
     return { scope: scope, date: date, events: events };
   }
+  async function deleteUserPresence(user) {
+    const u = String(user || '').toLowerCase();
+    if (!u) return 0;
+    const isPres = (e) =>
+      String(e.user || '').toLowerCase() === u &&
+      /^(admin\.)?(login|login\.unlock|logout)(\.fail)?$/i.test(String(e.action || ''));
+    const files = await ghList('logs').catch(() => []);
+    let removed = 0;
+    for (const f of files) {
+      const m = /^auth-(\d{4}-\d{2}-\d{2})\.json$/i.exec(f.name);
+      if (!m) continue;
+      const r = await ghReadJson('logs/' + f.name);
+      if (!r) continue;
+      const d = r.data || {};
+      const all = Array.isArray(d.events) ? d.events : (d.events ? [d.events] : []);
+      const keep = all.filter((e) => !isPres(e));
+      if (keep.length !== all.length) {
+        removed += (all.length - keep.length);
+        await ghWriteJson('logs/' + f.name, {
+          scope: 'auth', date: m[1], schema: 1,
+          created: d.created || '',
+          lastWrite: new Date().toISOString(),
+          events: keep
+        }, r.sha, 'admin: jelenlét törlés (' + u + ', ' + m[1] + ')');
+      }
+    }
+    return removed;
+  }
+
   async function deleteUserDay(user, date) {
     const system = user === '__system__';
     const u = String(user || '').toLowerCase();
@@ -308,6 +337,33 @@
         await ghWriteJson(path, doc, r.sha,
           'admin: ' + (system ? 'rendszer' : u) + ' napi napló törlés (' + date + ', ' + sc + ')');
       }
+    }
+    return removed;
+  }
+  async function deleteDay(date, scope) {
+    let removed = 0;
+    for (const sc of scopesFor(scope || 'all')) {
+      const path = 'logs/' + sc + '-' + date + '.json';
+      const r = await ghReadJson(path).catch(() => null);
+      if (!r) continue;
+      const all = Array.isArray((r.data || {}).events) ? r.data.events : [];
+      removed += all.length;
+      await ghDelete(path, r.sha, 'admin: napi napló törlés (' + date + ', ' + sc + ')');
+    }
+    return removed;
+  }
+  async function deleteAllDays() {
+    let removed = 0;
+    const files = await ghList('logs').catch(() => []);
+    for (const f of files) {
+      const m = /^(auth|vm)-(\d{4}-\d{2}-\d{2})\.json$/i.exec(f.name);
+      if (!m) continue;
+      const path = 'logs/' + f.name;
+      const r = await ghReadJson(path).catch(() => null);
+      if (!r) continue;
+      const all = Array.isArray((r.data || {}).events) ? r.data.events : [];
+      removed += all.length;
+      await ghDelete(path, r.sha, 'admin: MINDEN napló törlése (' + m[2] + ', ' + m[1] + ')');
     }
     return removed;
   }
@@ -461,6 +517,7 @@
   /* ---------------- allapot (adat) ---------------- */
   async function computePresence() {
     const last = {};
+    const lastLogin = {};
     const restarts = {};
     const now = Date.now();
     for (let i = 0; i < PRESENCE_DAYS; i++) {
@@ -473,8 +530,14 @@
         for (const e of a.events) {
           const u = String(e.user || '');
           if (!u) continue;
-          if (!/^(admin\.)?(login|logout)(\.fail)?$/.test(String(e.action || ''))) continue;
-          if (!last[u] || String(e.ts || '') > String(last[u].ts || '')) last[u] = e;
+          // a loader automatikus belepeset 'login.unlock' esemenykent naplozza
+          if (!/^(admin\.)?(login|login\.unlock|logout)(\.fail)?$/.test(String(e.action || ''))) continue;
+          const host = String(e.host || '').toLowerCase();
+          const key = u + '|' + host;
+          if (!last[key] || String(e.ts || '') > String(last[key].ts || '')) last[key] = e;
+          if (/^(admin\.)?(login|login\.unlock)$/.test(String(e.action || ''))) {
+            if (!lastLogin[key] || String(e.ts || '') > String(lastLogin[key] || '')) lastLogin[key] = String(e.ts || '');
+          }
         }
       }
       if (v) {
@@ -486,12 +549,12 @@
       }
     }
     const out = [];
-    for (const u of Object.keys(last)) {
-      const e = last[u];
+    for (const key of Object.keys(last)) {
+      const e = last[key];
       const act = String(e.action || '');
       const host = String(e.host || '');
       let state = 'ended';
-      if (act === 'login' || act === 'admin.login') state = 'active';
+      if (act === 'login' || act === 'admin.login' || act === 'login.unlock') state = 'active';
       else if (act.slice(-5) === '.fail') state = 'failed';
       let age = -1;
       const t = Date.parse(e.ts);
@@ -500,8 +563,13 @@
         if (restarts[host] && String(e.ts || '') < restarts[host]) state = 'ended';
         else if (age >= 0 && age > SESSION_MAX_H * 60) state = 'expired';
       }
+      const loginTs = lastLogin[key] || '';
+      let loginAge = -1;
+      const lt = Date.parse(loginTs);
+      if (!isNaN(lt)) loginAge = Math.floor((Date.now() - lt) / 60000);
       out.push({
-        user: u, host: host, lastAction: act, lastTs: String(e.ts || ''),
+        user: String(e.user || ''), host: host, lastAction: act, lastTs: String(e.ts || ''),
+        lastLoginTs: loginTs, loginAgeMinutes: loginAge,
         ageMinutes: age, online: state === 'active', state: state
       });
     }
@@ -529,12 +597,14 @@
           pending: d.pending || 0,
           panelVersion: d.panelVersion || '',
           user: d.user || '',
+          users: Array.isArray(d.users) ? d.users : [],
           labs: Array.isArray(d.labs) ? d.labs : []
         });
       } catch (e) { }
     }
     hosts.sort((a, b) => String(a.host).localeCompare(String(b.host)));
-    const users = await computePresence();
+    // Az Állapot fül csak az AKTUALISAN bejelentkezetteket mutatja.
+    const users = (await computePresence()).filter((u) => u.state === 'active');
     return { hosts: hosts, users: users };
   }
 
@@ -1277,6 +1347,7 @@
   /* ---------------- naplo (UI) ---------------- */
   const ACTION_LABEL = {
     'login': 'belépés', 'login.fail': 'sikertelen belépés', 'logout': 'kilépés',
+    'login.unlock': 'belépés (loader)',
     'vm.start': 'VM indítás', 'vm.stop': 'VM leállítás', 'vm.restart': 'VM újraindítás',
     'lab.in': 'laborba be', 'lab.out': 'laborból ki', 'rdp.open': 'RDP megnyitás',
     'segment.rename': 'szegmens átnevezés', 'role.set': 'szerep beállítás',
@@ -1464,6 +1535,38 @@
   $('logFilter').addEventListener('input', () => renderLog(lastLogEvents));
   $('btnReloadLog').addEventListener('click', loadLog);
   $('btnGroupLog').addEventListener('click', downloadGroupLogs);
+  $('btnDeleteDay').addEventListener('click', async () => {
+    const d = $('logDate').value;
+    const sc = $('logScope').value || 'all';
+    if (!d) return;
+    if (!confirm('Biztosan törlöd a(z) ' + d + ' napi összes naplóját (' + sc + ')?')) return;
+    try {
+      const n = await deleteDay(d, sc);
+      toast(n + ' esemény törölve.');
+      await loadDays();
+    } catch (e) { toast('Törlési hiba: ' + (e.message || e), true); }
+  });
+  // Minden naplo torlese -- a Naplo, a Figyelo es az Allapot fulon is elerheto.
+  // A Felhasznalok fulon szandekosan nincs ilyen gomb (a userkezeleshez nem nyulunk).
+  async function confirmDeleteAllLogs() {
+    if (!confirm('FIGYELEM! Minden napló törlődik, minden napról. Folytatod?')) return null;
+    const word = prompt('Írd be a megerősítéshez: TORLES');
+    if (String(word || '').trim().toUpperCase() !== 'TORLES') { toast('Megszakítva.'); return null; }
+    try {
+      const n = await deleteAllDays();
+      toast(n + ' esemény törölve (összes napló).');
+      return n;
+    } catch (e) { toast('Törlési hiba: ' + (e.message || e), true); return null; }
+  }
+  $('btnDeleteAll').addEventListener('click', async () => {
+    if (await confirmDeleteAllLogs() !== null) await loadDays();
+  });
+  $('btnDeleteAllMon').addEventListener('click', async () => {
+    if (await confirmDeleteAllLogs() !== null) { loadMonitor(); loadStatus(); }
+  });
+  $('btnDeleteAllStatus').addEventListener('click', async () => {
+    if (await confirmDeleteAllLogs() !== null) { loadStatus(); loadMonitor(); }
+  });
 
   /* ---------------- allapot (UI) ---------------- */
   const PRESENCE_STATE = {
@@ -1486,13 +1589,16 @@
     tb.innerHTML = users.map((u) => {
       const st = PRESENCE_STATE[u.state] || PRESENCE_STATE.ended;
       const last = ACTION_LABEL[u.lastAction] || u.lastAction || '';
+      const login = u.lastLoginTs ? fmtAge(u.loginAgeMinutes) : '-';
       return `<tr>
         <td class="mono">${esc(u.user)}</td>
         <td><span class="pill ${st[0]}">${st[1]}</span></td>
         <td class="mono">${esc(u.host || '-')}</td>
         <td>${esc(last)}</td>
         <td class="muted">${esc(fmtAge(u.ageMinutes))}</td>
-        <td>${u.state === 'active' ? `<button class="btn small" data-unlock="${esc(u.user)}" title="A másik gépen lévő bejelentkezés feloldása">feloldás</button>` : '<span class="muted">-</span>'}</td>
+        <td class="muted">${esc(login)}</td>
+        <td>${u.state === 'active' ? `<button class="btn small" data-unlock="${esc(u.user)}" title="A másik gépen lévő bejelentkezés feloldása">feloldás</button>` : ''}
+          <button class="btn small danger" data-presdel="${esc(u.user)}" title="A felhasználó összes naplójának törlése">törlés</button></td>
       </tr>`;
     }).join('');
     $('presenceEmpty').hidden = users.length > 0;
@@ -1505,13 +1611,18 @@
       renderPresence(dat.users);
       $('statusCards').innerHTML = dat.hosts.map((h) => {
         const age = (h.ageMinutes >= 0) ? (h.ageMinutes + ' perc') : 'n/a';
+        const us = Array.isArray(h.users) ? h.users : [];
+        const userHtml = us.length
+          ? us.map((x) => `<span class="pill user mono">${esc(x.user || '?')}</span>`).join(' ')
+          : '<span class="muted">nincs bejelentkezve</span>';
         return `<div class="scard">
           <h3><span class="dot ${h.online ? 'ok' : 'bad'}"></span> ${esc(h.host || '?')}</h3>
           <div class="row"><span>Állapot</span><b>${h.online ? 'online' : 'offline'}</b></div>
           <div class="row"><span>Utoljára látva</span><b>${esc(age)}</b></div>
           <div class="row"><span>Függő esemény</span><b>${esc(h.pending)}</b></div>
-          <div class="row"><span>Utolsó user</span><b>${esc(h.user || '—')}</b></div>
-          <div class="row"><span>Verzió</span><b class="mono">${esc(h.panelVersion || '—')}</b></div>
+          <div class="row"><span>Bejelentkezve (${us.length})</span><b>${userHtml}</b></div>
+          <div class="row"><span>Verzió (építés)</span><b class="mono">${esc(h.panelVersion || '—')}</b></div>
+          <div class="row"><button class="btn small danger" data-statusdel="${esc(h.host || '')}" title="A gép életjel-bejegyzésének törlése">életjel törlése</button></div>
         </div>`;
       }).join('');
       $('statusEmpty').hidden = dat.hosts.length > 0;
@@ -1522,10 +1633,45 @@
   }
   $('btnReloadStatus').addEventListener('click', loadStatus);
 
+  // gep eletjel-bejegyzesenek torlese az Allapot fulrol
+  $('statusCards').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('button[data-statusdel]');
+    if (!b) return;
+    const h = String(b.getAttribute('data-statusdel') || '');
+    if (!h) return;
+    if (!confirm('Törlöd a(z) ' + h + ' gép életjel-bejegyzését?')) return;
+    try { await delStatusHost(h); await loadStatus(); }
+    catch (e) { toast('Törlési hiba: ' + (e.message || e), true); }
+  });
+
+  // élő óra: az aktuális dátum/idő másodpercenként frissül az Állapot fülön
+  function tickClock() {
+    const el = $('liveClock');
+    if (!el) return;
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    el.textContent = d.getFullYear() + '.' + p(d.getMonth() + 1) + '.' + p(d.getDate()) + ' ' +
+      p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+  tickClock();
+  setInterval(tickClock, 1000);
+
   // A tanar feloldhatja a masik gepen levo bejelentkezest: a jelenlet
   // fajlba "revoked" jelzes kerul, es a tulajdonos gep legkesobb ~90 s
   // mulva kilepteti a usert.
   $('presenceTable').addEventListener('click', async (ev) => {
+    const delBtn = ev.target.closest('button[data-presdel]');
+    if (delBtn) {
+      const du = String(delBtn.getAttribute('data-presdel') || '');
+      if (!du) return;
+      if (!confirm('Törlöd a(z) ' + du + ' jelenlét-bejegyzéseit (belépés/kilépés, minden nap)? A többi naplója megmarad.')) return;
+      try {
+        const removed = await deleteUserPresence(du);
+        toast(removed + ' esemény törölve.');
+        await loadStatus();
+      } catch (e) { toast('Törlési hiba: ' + (e.message || e), true); }
+      return;
+    }
     const btn = ev.target.closest('button[data-unlock]');
     if (!btn) return;
     const user = String(btn.getAttribute('data-unlock') || '').toLowerCase();
@@ -1609,7 +1755,11 @@
         }
         return map.get(name);
       }
-      dat.users.forEach((p) => { ensure(String(p.user || '')); ensure(String(p.user || '')).presence = p; });
+      dat.users.forEach((p) => {
+        const m = ensure(String(p.user || ''));
+        m.presence = p;
+        if (p.host) m.host = String(p.host);
+      });
       dat.hosts.forEach((h) => {
         (h.labs || []).forEach((lab) => {
           const u = ensure(String(lab.user || ''));
@@ -1623,6 +1773,8 @@
       monUsers = [];
       for (const u of map.values()) {
         if (!u.user) continue;
+        // A Figyelő csak a jelenleg bejelentkezett felhasználókat mutatja.
+        if (!u.presence || u.presence.state !== 'active') continue;
         const lab = u.lab;
         const devs = lab ? (lab.devices || []) : [];
         const devNames = devs.map((d) => String(d.vm || ''));
@@ -1716,6 +1868,7 @@
         <div class="muFoot muted">
           <span>${esc(last)}</span>
           <span>${esc(fmtAge(u.ageMinutes))}</span>
+          <button class="btn small danger" style="margin-left:auto" data-monpresdel="${esc(u.user)}" title="A felhasználó jelenlétének törlése (eltűnik a figyelőből)">törlés</button>
         </div>
       </div>`;
     }).join('');
@@ -2010,6 +2163,8 @@
         <span>Host: <b>${esc(u.host || '—')}</b>${u.host ? (u.hostOnline ? ' (online)' : ' (offline)') : ''}</span>
         <span>Utolsó belépés: <b>${esc(fmtAge(u.ageMinutes))}</b></span>
         <span>Mai esemény: <b>${u.todayEvents || 0}</b></span>
+        <button class="btn small danger" data-monpresdel="${esc(u.user)}" title="A felhasználó jelenlétének törlése (eltűnik a figyelőből)">jelenlét törlése</button>
+        ${u.host ? `<button class="btn small danger" data-monhostdel="${esc(u.host)}" title="A gép életjel-bejegyzésének törlése">életjel törlése</button>` : ''}
       </div>`;
     $('monTopo').innerHTML = renderMonTopo(u);
     renderMonDevTable(u);
@@ -2078,7 +2233,51 @@
       : '<div class="empty">Ehhez a VM-hez még nincs esemény a naplóban.</div>';
   }
 
-  $('monitorUsers').addEventListener('click', (ev) => {
+  // Figyelo: jelenlet / eletjel torlese
+  async function delStatusHost(host) {
+    const r = await ghReadJson('status/' + host + '.json');
+    if (!r) { toast('Nincs ilyen életjel: ' + host, true); return; }
+    await ghDelete('status/' + host + '.json', r.sha, 'admin: status torles (' + host + ')');
+    toast('Életjel törölve: ' + host);
+  }
+  $('monHead').addEventListener('click', async (ev) => {
+    const bp = ev.target.closest('button[data-monpresdel]');
+    if (bp) {
+      const u = String(bp.getAttribute('data-monpresdel') || '');
+      if (!u) return;
+      if (!confirm('Törlöd a(z) ' + u + ' jelenlét-bejegyzéseit? Ezzel eltűnik a figyelőből.')) return;
+      try {
+        const n = await deleteUserPresence(u);
+        toast(n + ' jelenlét-esemény törölve.');
+        await loadMonitor();
+      } catch (e) { toast('Törlési hiba: ' + (e.message || e), true); }
+      return;
+    }
+    const bh = ev.target.closest('button[data-monhostdel]');
+    if (bh) {
+      const h = String(bh.getAttribute('data-monhostdel') || '');
+      if (!h) return;
+      if (!confirm('Törlöd a(z) ' + h + ' gép életjel-bejegyzését?')) return;
+      try { await delStatusHost(h); await loadMonitor(); }
+      catch (e) { toast('Törlési hiba: ' + (e.message || e), true); }
+      return;
+    }
+  });
+
+  $('monitorUsers').addEventListener('click', async (ev) => {
+    const del = ev.target.closest('button[data-monpresdel]');
+    if (del) {
+      ev.stopPropagation();
+      const du = String(del.getAttribute('data-monpresdel') || '');
+      if (!du) return;
+      if (!confirm('Törlöd a(z) ' + du + ' jelenlét-bejegyzéseit? Ezzel eltűnik a figyelőből.')) return;
+      try {
+        const n = await deleteUserPresence(du);
+        toast(n + ' jelenlét-esemény törölve.');
+        await loadMonitor();
+      } catch (e) { toast('Törlési hiba: ' + (e.message || e), true); }
+      return;
+    }
     const card = ev.target.closest('.monUser');
     if (!card) return;
     const u = card.getAttribute('data-u');
