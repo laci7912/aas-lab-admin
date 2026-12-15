@@ -233,9 +233,14 @@
       </div>
 
       <h3 class="sect">Felhasználók — belépések</h3>
+      <div class="muted" style="font-size:11px;margin:-4px 0 6px">
+        A <b>Labor</b> oszlop a felhasználó aktuális laborját mutatja a panel életjeléből
+        (labor-azonosító + gépek száma). A VirtualBox helyi állapotát csak a helyi admin látja.
+      </div>
       <table class="grid" id="presenceTable">
         <thead><tr>
           <th>Felhasználó</th><th>Állapot</th><th>Gép</th>
+          <th>Labor</th>
           <th>Utolsó esemény</th><th>Mikor</th><th>Utolsó belépés</th><th>Művelet</th>
         </tr></thead>
         <tbody></tbody>
@@ -364,6 +369,6 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="app.js?v=14"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>
