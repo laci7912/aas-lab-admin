@@ -543,8 +543,11 @@
       if (v) {
         for (const e of v.events) {
           if (String(e.action || '') !== 'panel.start') continue;
-          const h = String(e.host || '');
-          if (!restarts[h] || String(e.ts || '') > restarts[h]) restarts[h] = String(e.ts || '');
+          // panelenkénti (port) azonosito: egy gépen több panel futhat, ezért
+          // csak a SAJÁT panel újraindulása zárja le a munkameneteket
+          const h = String(e.host || '').toLowerCase();
+          const rk = h + '|' + String(e.panel || '');
+          if (!restarts[rk] || String(e.ts || '') > restarts[rk]) restarts[rk] = String(e.ts || '');
         }
       }
     }
@@ -560,7 +563,8 @@
       const t = Date.parse(e.ts);
       if (!isNaN(t)) age = Math.floor((Date.now() - t) / 60000);
       if (state === 'active') {
-        if (restarts[host] && String(e.ts || '') < restarts[host]) state = 'ended';
+        const rk = String(e.host || '').toLowerCase() + '|' + String(e.panel || '');
+        if (restarts[rk] && String(e.ts || '') < restarts[rk]) state = 'ended';
         else if (age >= 0 && age > SESSION_MAX_H * 60) state = 'expired';
       }
       const loginTs = lastLogin[key] || '';
