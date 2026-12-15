@@ -606,10 +606,13 @@
         });
       } catch (e) { }
     }
-    hosts.sort((a, b) => String(a.host).localeCompare(String(b.host)));
+    // Csak azok a panelek jelenjenek meg, amelyeken van bejelentkezett user.
+    // A heartbeat akkor is frissul, amikor epp senki nincs belepve.
+    const activeHosts = hosts.filter((h) => Array.isArray(h.users) && h.users.length > 0);
+    activeHosts.sort((a, b) => String(a.host).localeCompare(String(b.host)));
     // Az Állapot fül csak az AKTUALISAN bejelentkezetteket mutatja.
     const users = (await computePresence()).filter((u) => u.state === 'active');
-    return { hosts: hosts, users: users };
+    return { hosts: activeHosts, users: users };
   }
 
   /* ---------------- nezetek ---------------- */
