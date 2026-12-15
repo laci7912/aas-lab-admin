@@ -1619,6 +1619,10 @@
     (labs || []).forEach((l) => {
       const k = String(l.user || '').toLowerCase();
       if (!k || active.has(k)) return;
+      // Csak a kifejezetten MEGTARTOTT labor jelenjen meg kijelentkezett
+      // sorkent. Ha a user VM-torlessel lepett ki, a labor-allapotfajl
+      // torlodik, tehat nem kerul ide sor.
+      if (String(l.state || '') !== 'kept') return;
       const n = Number(l.deviceCount || (Array.isArray(l.devices) ? l.devices.length : 0) || 0);
       const badge = n > 0
         ? `<span class="pill on" title="A labor gépei megvannak; a következő belépéskor ugyanez a labor folytatódik">${n} gép</span>`
