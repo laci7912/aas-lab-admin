@@ -234,8 +234,10 @@
 
       <h3 class="sect">Felhasználók — belépések</h3>
       <div class="muted" style="font-size:11px;margin:-4px 0 6px">
-        A <b>Labor</b> oszlop a felhasználó aktuális laborját mutatja a panel életjeléből
-        (labor-azonosító + gépek száma). A VirtualBox helyi állapotát csak a helyi admin látja.
+        A <b>Labor</b> oszlop a felhasználó aktuális laborját mutatja (labor-azonosító + gépek száma).
+        Azok a felhasználók is itt látszanak <b>kijelentkezve</b>, akik úgy léptek ki, hogy a gépüket
+        <b>megtartották</b> — így a következő belépéskor folytatható a labor. A VirtualBox helyi
+        állapotát csak a helyi admin látja.
       </div>
       <table class="grid" id="presenceTable">
         <thead><tr>
@@ -246,6 +248,21 @@
         <tbody></tbody>
       </table>
       <div class="empty" id="presenceEmpty" hidden>Jelenleg nincs bejelentkezett felhasználó.</div>
+
+      <h3 class="sect">Laborok — megőrzött állapot</h3>
+      <div class="muted" style="font-size:11px;margin:-4px 0 6px">
+        A laborok a kijelentkezés után is itt maradnak (a panel életjeléből, illetve a labor
+        állapotfájljából). Ha a gépek megvannak a VirtualBoxban, a felhasználó a következő
+        belépéskor ugyanazt a labort folytatja; ha nem, tiszta, új labor jön létre.
+      </div>
+      <table class="grid" id="labsTable">
+        <thead><tr>
+          <th>Labor</th><th>Felhasználó</th><th>Csoport</th><th>Gépek</th>
+          <th>Állapot</th><th>Frissítve</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="empty" id="labsEmpty" hidden>Még nincs labor.</div>
 
       <h3 class="sect">Panel-gépek — életjel</h3>
       <div class="statusGrid" id="statusCards"></div>
@@ -369,6 +386,6 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="app.js?v=15"></script>
+<script src="app.js?v=16"></script>
 </body>
 </html>
