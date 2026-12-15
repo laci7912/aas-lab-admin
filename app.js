@@ -1588,16 +1588,23 @@
     return Math.floor(h / 24) + ' napja';
   }
 
-  function renderPresence(users) {
+  function renderPresence(users, labOf) {
     const tb = $('presenceTable').querySelector('tbody');
     tb.innerHTML = users.map((u) => {
       const st = PRESENCE_STATE[u.state] || PRESENCE_STATE.ended;
       const last = ACTION_LABEL[u.lastAction] || u.lastAction || '';
       const login = u.lastLoginTs ? fmtAge(u.loginAgeMinutes) : '-';
+      // A labor a panel eletjelebol (status/<host>.json -> labs) szarmazik.
+      const info = (labOf && labOf[String(u.user).toLowerCase()]) || null;
+      const lab = info
+        ? `<span class="mono">${esc(info.labId || '-')}</span> ` +
+          `<span class="pill ${info.devices > 0 ? 'on' : 'off'}" title="A labor gépeinek száma a panel életjelében">${info.devices} gép</span>`
+        : '<span class="muted">—</span>';
       return `<tr>
         <td class="mono">${esc(u.user)}</td>
         <td><span class="pill ${st[0]}">${st[1]}</span></td>
         <td class="mono">${esc(u.host || '-')}</td>
+        <td>${lab}</td>
         <td>${esc(last)}</td>
         <td class="muted">${esc(fmtAge(u.ageMinutes))}</td>
         <td class="muted">${esc(login)}</td>
@@ -1612,7 +1619,16 @@
   async function loadStatus() {
     try {
       const dat = await loadStatusData();
-      renderPresence(dat.users);
+      // user -> labor (a panel eletjelebol); tobb gep eseten az elsot vesszuk
+      const labOf = {};
+      for (const h of dat.hosts) {
+        for (const lab of (h.labs || [])) {
+          const k = String(lab.user || '').toLowerCase();
+          if (!k || labOf[k]) continue;
+          labOf[k] = { labId: String(lab.labId || ''), devices: Array.isArray(lab.devices) ? lab.devices.length : 0 };
+        }
+      }
+      renderPresence(dat.users, labOf);
       $('statusCards').innerHTML = dat.hosts.map((h) => {
         const age = (h.ageMinutes >= 0) ? (h.ageMinutes + ' perc') : 'n/a';
         const us = Array.isArray(h.users) ? h.users : [];
