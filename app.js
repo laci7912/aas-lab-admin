@@ -1588,9 +1588,10 @@
     return Math.floor(h / 24) + ' napja';
   }
 
-  function renderPresence(users, labOf) {
+  function renderPresence(users, labOf, labs) {
     const tb = $('presenceTable').querySelector('tbody');
-    tb.innerHTML = users.map((u) => {
+    const active = new Set(users.map((u) => String(u.user || '').toLowerCase()));
+    const rows = users.map((u) => {
       const st = PRESENCE_STATE[u.state] || PRESENCE_STATE.ended;
       const last = ACTION_LABEL[u.lastAction] || u.lastAction || '';
       const login = u.lastLoginTs ? fmtAge(u.loginAgeMinutes) : '-';
@@ -1611,9 +1612,31 @@
         <td>${u.state === 'active' ? `<button class="btn small" data-unlock="${esc(u.user)}" title="A másik gépen lévő bejelentkezés feloldása">feloldás</button>` : ''}
           <button class="btn small danger" data-presdel="${esc(u.user)}" title="A felhasználó összes naplójának törlése">törlés</button></td>
       </tr>`;
-    }).join('');
-    $('presenceEmpty').hidden = users.length > 0;
-    $('presenceTable').hidden = users.length === 0;
+    });
+    // A kijelentkezett userek MEGTARTOTT laborja is latszik, hogy a kovetkezo
+    // belepeskor folytathato legyen (a labor allapotfajlja a kilepes utan is
+    // megmarad az adatrepoban).
+    (labs || []).forEach((l) => {
+      const k = String(l.user || '').toLowerCase();
+      if (!k || active.has(k)) return;
+      const n = Number(l.deviceCount || (Array.isArray(l.devices) ? l.devices.length : 0) || 0);
+      const badge = n > 0
+        ? `<span class="pill on" title="A labor gépei megvannak; a következő belépéskor ugyanez a labor folytatódik">${n} gép</span>`
+        : '<span class="pill off" title="Nincs gép: a következő belépéskor új, üres labor jön létre">nincs gép</span>';
+      rows.push(`<tr class="kept">
+        <td class="mono">${esc(l.user)}</td>
+        <td><span class="pill off" title="A felhasználó kilépett, a labor megmaradt">kijelentkezve</span></td>
+        <td class="mono">—</td>
+        <td><span class="mono">${esc(l.labId || '—')}</span> ${badge}</td>
+        <td class="muted">labor megtartva</td>
+        <td class="muted">${esc(fmtLabTs(l.updatedAt))}</td>
+        <td class="mono muted">—</td>
+        <td><button class="btn small danger" data-presdel="${esc(l.user)}" title="A felhasználó összes naplójának törlése">törlés</button></td>
+      </tr>`);
+    });
+    tb.innerHTML = rows.join('');
+    $('presenceEmpty').hidden = rows.length > 0;
+    $('presenceTable').hidden = rows.length === 0;
   }
 
   async function loadStatus() {
@@ -1628,7 +1651,17 @@
           labOf[k] = { labId: String(lab.labId || ''), devices: Array.isArray(lab.devices) ? lab.devices.length : 0 };
         }
       }
-      renderPresence(dat.users, labOf);
+      // a labor allapotfajlok (labs/<labId>.json) a kilepes utan is megvannak
+      let labs = [];
+      try { labs = await loadLabs(); } catch (e) { labs = []; }
+      for (const l of (labs || [])) {
+        const k = String(l.user || '').toLowerCase();
+        if (!k) continue;
+        const n = Number(l.deviceCount || (Array.isArray(l.devices) ? l.devices.length : 0) || 0);
+        // a panel eletjele frissebb, de ha nincs, a labor allapotfajlja is jo
+        if (!labOf[k]) labOf[k] = { labId: String(l.labId || ''), devices: n, state: String(l.state || '') };
+      }
+      renderPresence(dat.users, labOf, labs);
       $('statusCards').innerHTML = dat.hosts.map((h) => {
         const age = (h.ageMinutes >= 0) ? (h.ageMinutes + ' perc') : 'n/a';
         const us = Array.isArray(h.users) ? h.users : [];
@@ -1652,6 +1685,54 @@
     }
   }
   $('btnReloadStatus').addEventListener('click', loadStatus);
+
+  // Laborok: a labor allapotfajlja (labs/<labId>.json) a kilepes utan is
+  // megmarad, igy az adminon akkor is latszik a labor neve, ha a user kilepett.
+  function fmtLabTs(ts) {
+    if (!ts) return '—';
+    const d = new Date(ts);
+    if (isNaN(d.getTime())) return '—';
+    const p = (n) => String(n).padStart(2, '0');
+    return d.getFullYear() + '.' + p(d.getMonth() + 1) + '.' + p(d.getDate()) + ' ' +
+      p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function renderLabs(labs) {
+    const tb = $('labsTable').querySelector('tbody');
+    tb.innerHTML = labs.map((l) => {
+      const n = Number(l.deviceCount || (Array.isArray(l.devices) ? l.devices.length : 0) || 0);
+      const badge = l.state === 'kept'
+        ? `<span class="pill off" title="A felhasználó kilépett, a labor (a gépekkel) megmaradt">megtartva</span>`
+        : (l.state === 'active'
+          ? `<span class="pill on" title="A labor használatban van">aktív</span>`
+          : `<span class="pill user">${esc(l.state || '—')}</span>`);
+      return `<tr>
+        <td class="mono">${esc(l.labId || '—')}</td>
+        <td class="mono">${esc(l.user || '—')}</td>
+        <td class="mono muted">${esc(l.group || '—')}</td>
+        <td>${n ? `<span class="mono">${n}</span> gép` : '<span class="muted">nincs gép</span>'}</td>
+        <td>${badge}</td>
+        <td class="mono muted">${esc(fmtLabTs(l.updatedAt))}</td>
+      </tr>`;
+    }).join('');
+    $('labsEmpty').hidden = labs.length > 0;
+    $('labsTable').hidden = labs.length === 0;
+  }
+  let labsCache = [];
+  async function loadLabs() {
+    const files = await ghList('labs');
+    const out = [];
+    for (const f of files) {
+      if (!/\.json$/i.test(f.name)) continue;
+      try {
+        const r = await ghReadJson('labs/' + f.name);
+        if (!r || !r.data) continue;
+        out.push(r.data);
+      } catch (e) { }
+    }
+    labsCache = out;
+    renderLabs(out);
+    return out;
+  }
 
   // gep eletjel-bejegyzesenek torlese az Allapot fulrol
   $('statusCards').addEventListener('click', async (ev) => {
